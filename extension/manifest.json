@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "GeoLoggr",
+  "version": "4.6.0",
+  "description": "Adds each finished ranked duel or team duel (mode, ELO change, your rating, opponent rating, time) to your GeoLoggr workbook.",
+  "permissions": ["storage", "clipboardWrite", "scripting", "alarms"],
+  "host_permissions": [
+    "https://www.geoguessr.com/*",
+    "https://game-server.geoguessr.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.geoguessr.com/*"],
+      "js": ["content.js"],
+      "css": ["toast.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": { "default_popup": "popup.html", "default_title": "GeoLoggr", "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" } }
+}

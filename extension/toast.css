@@ -1,0 +1,28 @@
+/* GeoLoggr: the small note on geoguessr.com after a match. Colours match the workbook. */
+.ggsl-note {
+  --navy: #1f2a37; --line: #3a4757; --text: #f3f4f6; --muted: #aab4c0;
+  --turbo: #1baf7a; --duels: #5b4bc4; --team: #0f766e; --amber: #eb6834;
+  position: fixed; right: 18px; bottom: 18px; z-index: 2147483647;
+  display: flex; align-items: center; gap: 10px; max-width: 340px; box-sizing: border-box;
+  padding: 10px 14px 10px 10px; border-radius: 10px;
+  background: var(--navy); color: var(--text); border: 1px solid var(--line);
+  font: 13px/1.35 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; text-align: left;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  animation: ggsl-in .2s ease-out; transition: opacity .4s, transform .4s;
+}
+.ggsl-note.out { opacity: 0; transform: translateY(6px); }
+@keyframes ggsl-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.ggsl-note * { box-sizing: border-box; font-family: inherit; letter-spacing: normal; text-transform: none; }
+.ggsl-note .ggsl-icon {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  font-weight: 800; font-size: 15px; color: #fff; background: var(--turbo);
+}
+.ggsl-note.bad .ggsl-icon { background: var(--amber); }
+.ggsl-note.bad { border-color: #7a4a2a; }
+.ggsl-note .ggsl-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ggsl-note b { font-size: 13.5px; font-weight: 700; }
+.ggsl-note .ggsl-sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ggsl-note.bad .ggsl-sub { white-space: normal; }
+.ggsl-note .ggsl-chip { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; color: #fff; margin-right: 4px; }
+.ggsl-note .ggsl-chip.duels { background: var(--duels); }
+.ggsl-note .ggsl-chip.team { background: var(--team); }

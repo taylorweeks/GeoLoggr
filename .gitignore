@@ -1,0 +1,8 @@
+# Excel lock files and local copies with your own games
+~$*.xlsx
+*.tmp
+# OS / editor
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
