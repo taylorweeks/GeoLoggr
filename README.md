@@ -53,11 +53,8 @@ More detail and troubleshooting: [extension/README.md](extension/README.md).
 
 ## Sharing your stats
 
-- **OneDrive (easiest)**: keep `GeoLoggr.xlsx` in your OneDrive folder and share it as
-  "Anyone with the link · Can view". Friends open it in their browser with everything working, and
-  it updates as you play.
-- **Google Sheets**: [google-sheets-sync](google-sheets-sync/) has a script that copies the workbook
-  from a OneDrive link into a Google Sheet every 30 minutes, as values.
+Keep `GeoLoggr.xlsx` in your OneDrive folder and share it as "Anyone with the link · Can view".
+Friends open it in their browser with everything working, and it updates as you play.
 
 ## Repository layout
 
@@ -66,7 +63,6 @@ More detail and troubleshooting: [extension/README.md](extension/README.md).
 | `extension/` | The Chrome extension (Manifest V3). Load this folder unpacked. |
 | `workbook/GeoLoggr.xlsx` | The blank workbook. |
 | `workbook/build_workbook.py` | Generates the workbook (Python 3.9+, `pip install openpyxl`). |
-| `google-sheets-sync/` | Optional Apps Script to mirror the workbook into a Google Sheet. |
 
 To rebuild the workbook: `python workbook/build_workbook.py GeoLoggr.xlsx`. Add
 `--history old.xlsx` to pre-load team duels from an older sheet named `ELO` (columns: Date, Game #,
