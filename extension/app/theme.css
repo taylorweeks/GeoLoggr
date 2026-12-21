@@ -1,0 +1,51 @@
+/* Colours and controls shared by the dashboard and the popup. Light and dark are both chosen, not inverted. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f3f5f7, #10161e);
+  --card: light-dark(#ffffff, #18202b);
+  --raise: light-dark(#f3f5f7, #212b38);
+  --ink: light-dark(#17202b, #eaf0f6);
+  --soft: light-dark(#5a6675, #9dabbb);
+  --rule: light-dark(#e1e6eb, #2a3543);
+  --axis: light-dark(#b8c1cb, #465465);
+  --accent: light-dark(#0f7d57, #2cc08a);
+  --on-accent: light-dark(#ffffff, #0b1512);
+  --good: light-dark(#0b6e2a, #56c96f);
+  --bad: light-dark(#b3261e, #ff8a80);
+  --good-mark: light-dark(#1f9d49, #35a857);
+  --bad-mark: light-dark(#dc3c3d, #e0524f);
+  --good-wash: light-dark(#e2f4e7, #17372a);
+  --bad-wash: light-dark(#fbe6e4, #42242a);
+  --warn-wash: light-dark(#fff3d9, #3b3018);
+  --warn-ink: light-dark(#7a4d00, #f3c669);
+  --nm: light-dark(#2a78d6, #3987e5);
+  --nmpz: light-dark(#eb6834, #d95926);
+  --turbo: light-dark(#1baf7a, #199e70);
+  --moving: light-dark(#eda100, #c98500);
+  font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+/* set on body too: Chrome gives extension pages its own smaller body text */
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn { background: var(--card); border: 1px solid var(--rule); border-radius: 8px; padding: 7px 14px; font-weight: 600; cursor: pointer; }
+.btn:hover { background: var(--raise); }
+.btn.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.main:hover { filter: brightness(1.08); }
+.btn.danger { color: var(--bad); }
+.btn.small { padding: 3px 10px; font-size: 13px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.pos { color: var(--good); } .neg { color: var(--bad); }
+.soft { color: var(--soft); }
+.mode { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.mode::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c, var(--soft)); flex: none; }
+.NM { --c: var(--nm); } .NMPZ { --c: var(--nmpz); } .Turbo { --c: var(--turbo); } .Moving { --c: var(--moving); }
+.switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.switch input { appearance: none; flex: none; width: 34px; height: 20px; border-radius: 99px; background: light-dark(#a9b3be, #4a5868); position: relative; cursor: pointer; margin: 0; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; inset: 3px auto 3px 3px; width: 14px; border-radius: 50%; background: #fff; transition: translate .15s; }
+.switch input:checked { background: var(--accent); }
+.switch input:checked::after { translate: 14px 0; }

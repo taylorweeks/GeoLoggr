@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { run, step, dir, launch, idOf, watchErrors } from './setup.js';
+
+await run(async ({ id, dash, games, open, shot }) => {
+  await step('imports the old ELO spreadsheet, asks what it can’t know, and can undo', async () => {
+    await open('data');
+    await dash.setInputFiles('#file', fileURLToPath(new URL('../fixtures/old-elo-sheet.xlsx', import.meta.url)));
+    await dash.getByText('Say whether these are duels or team duels.').waitFor(); await shot('import-1');
+    await dash.getByLabel('These games are').selectOption('team');
+    await dash.getByText('30 new games').waitFor(); await shot('import-2');
+    await dash.getByRole('button', { name: 'Import 30 games' }).click();
+    await dash.getByText('30 games imported').waitFor();
+    assert.equal((await games()).length, 30);
+    await dash.setInputFiles('#file', fileURLToPath(new URL('../fixtures/old-elo-sheet.xlsx', import.meta.url)));
+    await dash.getByLabel('These games are').selectOption('team');
+    assert.ok(await dash.getByRole('button', { name: 'Nothing new to import' }).isDisabled());
+    await dash.getByRole('button', { name: 'Undo' }).click(); await dash.getByRole('button', { name: 'Undo import' }).click();
+    await dash.getByText('30 games removed').waitFor(); assert.equal((await games()).length, 0);
+  });
+  await step('pasted cells, ambiguous dates', async () => {
+    await dash.getByText('Paste cells instead').click();
+    await dash.locator('#paste').fill('Date\tMode\tChange\n3/4/2025\tNM\t10\n5/4/2025\tNM\t-9');
+    await dash.getByRole('button', { name: 'Read these rows' }).click();
+    await dash.getByLabel('These games are').selectOption('duels'); await dash.getByLabel('Dates like 3/4 mean').selectOption('day');
+    await dash.getByRole('button', { name: 'Import 2 games' }).click(); await dash.getByText('2 games imported').waitFor();
+    assert.ok((await games()).some((g) => g.date === '2025-04-03'));
+  });
+  await step('files that are not games are refused politely', async () => {
+    const bad = join(dir, 'x.json'); writeFileSync(bad, '{"a":1}');
+    await dash.setInputFiles('#file', bad); await dash.getByText('isn’t a GeoLoggr backup').waitFor();
+  });
+
+  let backup;
+  await step('add, edit, delete and undo a game by hand', async () => {
+    await open('games'); await dash.getByRole('button', { name: 'Add a game' }).click();
+    await dash.getByLabel('ELO change').fill('-12'); await dash.getByRole('textbox', { name: 'Map' }).fill('My map'); await shot('edit'); await dash.getByRole('button', { name: 'Save' }).click();
+    await dash.getByText('Game added').waitFor(); assert.equal((await games()).length, 3);
+    await dash.getByRole('row', { name: /My map/ }).getByRole('button').click(); await dash.getByRole('button', { name: 'Delete game' }).click();
+    await dash.getByText('Game deleted').waitFor(); assert.equal((await games()).length, 2);
+    await dash.locator('#toast button').click(); await dash.getByText('My map').waitFor(); assert.equal((await games()).length, 3);
+  });
+  await step('a backup moves every game to another computer, and merging back adds nothing', async () => {
+    await open('data');
+    const [d] = await Promise.all([dash.waitForEvent('download'), dash.getByRole('button', { name: 'Save a backup' }).click()]);
+    backup = join(dir, 'backup.json'); await d.saveAs(backup);
+    const [c] = await Promise.all([dash.waitForEvent('download'), dash.getByRole('button', { name: 'Export as a spreadsheet' }).click()]);
+    const csv = join(dir, 'games.csv'); await c.saveAs(csv);
+    const here = (await games()).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const two = await launch('b'), id2 = await idOf(two);
+    assert.equal(id2, id, 'the extension has the same identity on every computer');
+    const p = watchErrors(await two.newPage()); await p.goto(`chrome-extension://${id2}/app/index.html#data`);
+    await p.setInputFiles('#file', backup); await p.getByRole('button', { name: 'Import 3 games' }).click(); await p.getByText('3 games imported').waitFor();
+    const there = (await p.evaluate(async () => (await import('/core/db.js')).allGames())).sort((a, b) => (a.id < b.id ? -1 : 1));
+    assert.deepEqual(there.map(({ batch, ...g }) => g), here.map(({ batch, ...g }) => g));
+    await two.close();
+    for (const f of [backup, csv]) { await dash.reload(); await dash.setInputFiles('#file', f); assert.ok(await dash.getByRole('button', { name: 'Nothing new to import' }).isDisabled(), f); }
+  });
+});

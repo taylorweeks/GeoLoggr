@@ -1,89 +1,110 @@
 # GeoLoggr
 
-Automatic stat tracking for **ranked GeoGuessr Duels and Team Duels**. A Chrome extension records
-every ranked game you finish into an Excel workbook, and the workbook turns those games into
-statistics on what actually wins and loses you rating, with significance tests so you can tell a
-real effect from luck.
+A Chrome extension for **ranked GeoGuessr Duels and Team Duels**. It records every ranked game you
+finish and shows what actually wins and loses you rating, without mistaking luck for a pattern.
+
+Everything stays in your browser. No spreadsheet, no account, no server.
 
 > GeoLoggr is a fan project. It is not affiliated with or endorsed by GeoGuessr.
 
-## What you get
-
-**The extension** (Chrome or Edge, Windows or Mac)
-- Always on: finish a ranked game and it's recorded. Nothing to start, stop or type.
-- Records date, time, mode (NM, NMPZ, Turbo), map, rounds, both sides' final HP, ELO change,
-  your rating after the game, opponent rating and a link to the game.
-- Every game is cross-checked before it is written: ELO change = rating after − rating before,
-  win or loss agrees with the change, and GeoGuessr's game data agrees with the summary page.
-  A game that fails a check is not written; it's listed with the reason and can be re-recorded
-  in one click.
-- Two checkboxes choose what's recorded: Duels, Team Duels.
-- If the workbook is open in Excel, games wait and are saved as soon as you close it.
-
-**The workbook** (Excel 2019 or later, or Microsoft 365)
-- **Dashboard**: current rating, win %, streak, last played, last 50 games, estimated true level,
-  rating charts coloured by mode, net ELO by mode over time, and a by-mode table (break-even
-  win %, edge and its p-value).
-- **Duels Analysis / Team Duels Analysis**, each with p-values, a Bonferroni-corrected
-  significance colour and a plain-English Signal column:
-  1. All factors at once (a regression)
-  2. Your level: where your rating settles if you keep playing like your last 500 games
-  3. Opponents: actual vs expected wins from the two ratings (upsets, must-wins)
-  4. Coming back from a break, and rating lost to decay
-  5. How the previous game affects the next one
-  6. Day of the week · 7. Time of day · 8. Time into the session
-  9. Maps (and which mode works best on each) · 10. Match length · 11. How close the match was
-- **Duels Log / Team Duels Log**: one row per game, filled in by the extension.
-
 ## Get started
 
-1. **Download** this repository (green **Code** button → **Download ZIP**) and unzip it somewhere
-   it can stay, e.g. Documents. Chrome runs the extension from this folder.
-2. **Install the extension**: go to `chrome://extensions`, turn on **Developer mode** (top right),
-   click **Load unpacked** and pick the `extension` folder. Pin the GeoLoggr icon.
-3. **Set up the workbook**: copy `workbook/GeoLoggr.xlsx` to where you want to keep it. Click the
-   GeoLoggr icon → **Open tracker page** → **Choose tracker file**, pick it, and allow Chrome to
-   edit it.
-4. **Play ranked.** A small "Match recorded ✓" note confirms each game. Open the workbook in Excel
-   whenever you like.
+1. **Download** this repository (green **Code** button → **Download ZIP**) and unzip it somewhere it
+   can stay, e.g. Documents. Chrome runs the extension from this folder.
+2. Go to `chrome://extensions`, turn on **Developer mode** (top right), click **Load unpacked** and
+   pick the `extension` folder. Pin the GeoLoggr icon.
+3. **Play ranked.** A small "Match recorded ✓" note confirms each game.
+4. Click the icon → **Open dashboard**.
 
-After Chrome restarts it may ask once for permission to edit the file again: the icon shows a red
-**!**. Open the tracker page and click **Allow saving** (choose **Allow on every visit** if offered).
-More detail and troubleshooting: [extension/README.md](extension/README.md).
+Needs Chrome or Edge 123 or later, on Windows, Mac or Linux.
 
-## Sharing your stats
+### Coming from version 4 (the Excel version)
 
-- **OneDrive (easiest)**: keep `GeoLoggr.xlsx` in your OneDrive folder and share it as
-  "Anyone with the link · Can view". Friends open it in their browser with everything working, and
-  it updates as you play.
-- **Google Sheets**: [google-sheets-sync](google-sheets-sync/) has a script that copies the workbook
-  from a OneDrive link into a Google Sheet every 30 minutes, as values.
+1. Close the workbook in Excel and check the GeoLoggr icon shows no number, so no game is still waiting
+   to be saved.
+2. In `chrome://extensions`, **Remove** the old GeoLoggr, then follow the steps above.
+3. Dashboard → **Import & export** → choose your `GeoLoggr.xlsx`. Both logs are recognised.
 
-## Repository layout
+## Bringing in an old spreadsheet
 
-| Path | What it is |
+**Import & export** reads `.xlsx`, `.csv`, or cells pasted from Excel or Google Sheets.
+
+- You need a **date**, a **mode** and the **ELO change** for each game. A rating after each game can
+  stand in for the change. Time, map, opponent rating, rounds and HP are optional.
+- Your own headings are fine. It works out which column is which, you can correct it, and it asks when
+  it can't tell (duels or team duels? is 3/4 March or April?).
+- Dates written once per day are filled down, and newest-first sheets are turned round.
+- You see what will be added before anything is saved. Rows it can't read are listed with the reason.
+- **Undo** removes everything an import added.
+
+## Two computers
+
+Save a backup on one computer and import it on the other, in both directions. Games are combined:
+nothing is overwritten, and a game that's already there isn't added twice, even if one copy came from a
+spreadsheet and the other was recorded live.
+
+**Keep a backup.** Removing the extension from Chrome deletes its data. The dashboard reminds you when
+a good number of games aren't backed up.
+
+## What's in the dashboard
+
+| Page | What it shows |
 | --- | --- |
-| `extension/` | The Chrome extension (Manifest V3). Load this folder unpacked. |
-| `workbook/GeoLoggr.xlsx` | The blank workbook. |
-| `workbook/build_workbook.py` | Generates the workbook (Python 3.9+, `pip install openpyxl`). |
-| `google-sheets-sync/` | Optional Apps Script to mirror the workbook into a Google Sheet. |
+| Overview | Rating, record, last 50, streak, true level, what stands out, each mode, recent sessions |
+| Progress | Rating and form over time, net ELO by mode, month by month, records, rating lost while away |
+| Breakdowns | Mode, switching modes, time of day, weekday, game of the session, time into the session, days off, after a win or loss, map familiarity, and all of them together |
+| Opponents | Your true level, and wins against what the ratings predicted |
+| Maps | Every map: win %, ELO a game, best mode |
+| Games | Every game: search, sort, add, edit, delete; plus games that failed a check |
 
-To rebuild the workbook: `python workbook/build_workbook.py GeoLoggr.xlsx`. Add
-`--history old.xlsx` to pre-load team duels from an older sheet named `ELO` (columns: Date, Game #,
-Mode, ELO Change, rating after).
+### How it decides what's real
 
-## Privacy and how it works
+- **ELO per game, not win %.** ELO already allows for who you played, so a "bad Tuesday" can't just be
+  tougher opponents on Tuesdays. It also works for old games with no opponent rating.
+- **The groups are fixed in advance** and the same for everyone. None were picked by looking at results.
+- **Sessions count.** Games in one sitting aren't independent, so uncertainty is measured across
+  sessions as well as games.
+- **Many comparisons, one standard.** "Clearly" means the result holds up after allowing for every
+  comparison made (false-discovery rate under 5%). "Maybe" means it could still be luck.
 
-- The extension only talks to GeoGuessr (`www.geoguessr.com` and `game-server.geoguessr.com`),
-  reading the same game data your browser already loads while you're signed in. It sends nothing
-  anywhere else.
-- Games are written straight into your local workbook through Chrome's File System Access API.
-  Settings and a small queue of games waiting to be saved live in the extension's local storage.
-- GeoGuessr's game data isn't officially documented and can change. That is why every game is
-  cross-checked before it's written; if GeoGuessr changes something, games are skipped with a
-  reason rather than recorded wrong.
+In the tests, 150 simulated players whose results were pure luck got a "Clearly" about 2% of the time.
+
+## Privacy
+
+The extension only talks to GeoGuessr (`www.geoguessr.com` and `game-server.geoguessr.com`), reading the
+game data your browser already loads while you're signed in. During a game it only checks whether the
+game has ended. It sends nothing anywhere else.
+
+GeoGuessr's game data isn't officially documented and can change. Every game is checked against the
+summary page before it's saved; if they disagree, it's listed under **Games → Not recorded** with the
+reason instead of being recorded wrong.
+
+## If something goes wrong
+
+- **No note after a game**: Settings → Recording shows the last thing a GeoGuessr tab reported. If it's
+  old, refresh your GeoGuessr tab.
+- **A red ! on the icon**: a game failed a check. Open Games to see why and click **Record now**.
+- **Updating**: replace the files in the folder, then click the reload arrow on the extension's card in
+  `chrome://extensions`. Your games stay.
+
+## Development
+
+```
+extension/
+  core/      no browser UI: games, storage, stats, maths, reading files, reading GeoGuessr
+  app/       the dashboard
+  popup/     the toolbar popup
+  content/   runs on geoguessr.com and notices finished games
+  background.js
+tests/
+```
+
+No dependencies and no build step. `npm test` runs the core tests (Node 22+). `npm run test:browser`
+runs the real extension in Chromium against a stand-in for GeoGuessr (needs Playwright).
+
+The `key` in `manifest.json` gives the extension the same identity on every computer and in any folder,
+so moving the folder doesn't lose your games. Don't remove it.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Includes [JSZip](https://stuk.github.io/jszip/) (MIT), see
-`extension/lib/JSZIP-LICENSE.md`.
+MIT, see [LICENSE](LICENSE).
