@@ -1,0 +1,63 @@
+// Small helpers: building elements, formatting numbers, tooltip, toast.
+// Everything shown is inserted as text, never as HTML, so nothing in a map name or an imported file can run.
+const SVG = new Set(['svg', 'path', 'line', 'text', 'circle', 'rect', 'g']);
+
+// h('div.card.wide', { onclick, title }, child, [children], 'text')
+export function h(spec, props, ...children) {
+  const [tag, ...cls] = spec.split('.');
+  const el = SVG.has(tag) ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag || 'div');
+  if (cls.length) el.setAttribute('class', cls.join(' '));
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);
+    else if (k === 'class') el.setAttribute('class', [...cls, v].join(' '));
+    else if (['value', 'checked', 'disabled', 'hidden', 'selected'].includes(k)) el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false && c !== ''));
+  return el;
+}
+
+const ok = (v) => v !== null && v !== undefined && Number.isFinite(v);
+export const int = (v) => (ok(v) ? Math.round(v).toLocaleString('en-US').replace('-', '−') : '–');
+export const dec = (v, d = 1) => (ok(v) ? v.toFixed(d).replace('-', '−') : '–');
+export const pct = (v, d = 0) => (ok(v) ? (v * 100).toFixed(d) + '%' : '–');
+export const signed = (v, d = 0) => { if (!ok(v)) return '–'; const s = Math.abs(v).toFixed(d); return (Number(s) === 0 ? '' : v > 0 ? '+' : '−') + (d ? s : Number(s).toLocaleString('en-US')); };
+export const many = (n, one, more = one + 's') => `${int(n)} ${n === 1 ? one : more}`;
+export const tone = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+export const delta = (v, d = 0) => h('span', { class: tone(ok(v) ? Number(v.toFixed(d)) : 0) }, signed(v, d));
+export const modeTag = (m) => h('span.mode', { class: m }, m);
+const parse = (date) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d); };
+export const day = (date) => parse(date).toLocaleDateString([], { day: 'numeric', month: 'short', year: parse(date).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+export const month = (key, short) => parse(key + '-01').toLocaleDateString([], short ? { month: 'short', year: '2-digit' } : { month: 'long', year: 'numeric' });
+export const when = (ms) => new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+export const table = (heads, rows, props) => h('div.scroll', null, h('table', props, h('thead', null, h('tr', null, heads.map((x) => (x instanceof Node ? x : h('th', null, x))))), h('tbody', null, rows)));
+export const cells = (...list) => list.map((c) => (c instanceof HTMLTableCellElement ? c : h('td', null, c)));
+export const card = (spec, title, note, ...body) => h('section.card' + spec, null, title ? h('header', null, h('h2', null, title), note ? h('p', null, note) : null) : null, body);
+
+const tip = () => document.getElementById('tip');
+export function showTip(x, y, content) {
+  const t = tip();
+  t.replaceChildren(...[content].flat());
+  t.hidden = false;
+  const r = t.getBoundingClientRect();
+  t.style.left = Math.max(8, x + 16 + r.width > innerWidth - 8 ? x - r.width - 16 : x + 16) + 'px';
+  t.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, y - r.height / 2)) + 'px';
+}
+export const hideTip = () => { tip().hidden = true; };
+
+let toastTimer;
+export function toast(text, action, onAction) {
+  const t = document.getElementById('toast');
+  t.replaceChildren(text, ...(action ? [h('button', { onclick: () => { t.hidden = true; onAction(); } }, action)] : []));
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, action ? 9000 : 4000);
+}
+export function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}

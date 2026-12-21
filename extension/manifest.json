@@ -1,22 +1,49 @@
 {
   "manifest_version": 3,
   "name": "GeoLoggr",
-  "version": "4.6.0",
-  "description": "Adds each finished ranked duel or team duel (mode, ELO change, your rating, opponent rating, time) to your GeoLoggr workbook.",
-  "permissions": ["storage", "clipboardWrite", "scripting", "alarms"],
+  "version": "5.0.0",
+  "description": "Records every ranked GeoGuessr duel and team duel, and shows what really moves your rating.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqxf/bcDPrzmbOgKzT4G8Aswqf9QbT15DwWMn+R8FULH7c0/ZriUVUftYsrxL9PF1sTVhz01h/pbyZr1siKEUk/93UrQhOihgV9ritH+2X/6r3TesH8e1zV/LFWp6DJkyG0hvMWGZwvok8AXwjWLfzazW8mzs/doYWrU8Mbyj/WhTeJkrAnQpHmWITz47+WWGYMHlmjHXcJvz9bhTLZ/p0BbGbUyJhhSjVlse/n+qVIORz+9oNsd7WDZKoNeNBCaazosmF3brhxJIEXYsYhs15vcDZGnvatMACQX+YrCgXX/BTz+8uiJyctSY76ctq50R3XwSHM5C1eWgAaPjTBs1ywIDAQAB",
+  "minimum_chrome_version": "123",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "scripting"
+  ],
   "host_permissions": [
     "https://www.geoguessr.com/*",
     "https://game-server.geoguessr.com/*"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
   "content_scripts": [
     {
-      "matches": ["https://www.geoguessr.com/*"],
-      "js": ["content.js"],
-      "css": ["toast.css"],
+      "matches": [
+        "https://www.geoguessr.com/*"
+      ],
+      "js": [
+        "content/recorder.js"
+      ],
+      "css": [
+        "content/toast.css"
+      ],
       "run_at": "document_idle"
     }
   ],
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
-  "action": { "default_popup": "popup.html", "default_title": "GeoLoggr", "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" } }
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "GeoLoggr",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  }
 }

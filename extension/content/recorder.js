@@ -1,0 +1,115 @@
+// GeoLoggr — runs on geoguessr.com. Notices finished ranked games and hands them to the background worker, which
+// checks and stores them. It never reads anything during a game except whether the game has ended.
+(() => {
+  const API = 'https://game-server.geoguessr.com/api/duels/';
+  const CHECK_END_MS = 15000;          // while a game is open: has it ended?
+  const done = new Set();              // games dealt with in this tab
+  const seenLive = new Set();          // games this tab saw in progress
+  let path = null, here = null, me = null, busy = false, lastText = '', lastEndCheck = 0;
+
+  const alive = () => { try { return !!chrome.runtime.id; } catch (_) { return false; } };
+  const send = (msg) => chrome.runtime.sendMessage(msg);
+  const route = () => {
+    const m = /^\/(?:[a-z]{2}\/)?(team-duels|duels)\/([A-Za-z0-9-]{6,64})(\/summary)?/.exec(location.pathname);
+    return m ? { team: m[1] === 'team-duels', id: m[2], summary: !!m[3] } : null;
+  };
+
+  async function getJSON(url) {
+    try { const r = await fetch(url, { credentials: 'include' }); if (r.ok) return await r.json(); } catch (_) { /* try the other way */ }
+    const res = await send({ type: 'fetchJSON', url });
+    if (!res || res.status !== 'ok') throw new Error((res && res.reason) || 'no answer');
+    return res.data;
+  }
+  const getGame = (id) => getJSON(API + id).catch(() => null);
+  async function myId() {
+    if (!me) { try { const p = await getJSON('https://www.geoguessr.com/api/v3/profiles'); me = (p && p.user && p.user.id) || null; } catch (_) { /* checked by the background */ } }
+    return me;
+  }
+  const ended = (g) => !!g && String(g.status).toLowerCase() === 'finished';
+
+  // This runs every second, so on any page that isn't a game it does nothing but compare the address.
+  async function tick() {
+    if (location.pathname !== path) {
+      const left = here;
+      path = location.pathname; here = route(); lastText = '';
+      if (left && !left.summary && seenLive.has(left.id) && !done.has(left.id) && !(here && here.id === left.id)) lateCheck(left, Date.now(), 0);
+      if (here && !here.summary && !done.has(here.id)) lastEndCheck = 0;
+    }
+    if (!here || done.has(here.id)) return;
+    if (here.summary) await onSummary(here);
+    else if (Date.now() - lastEndCheck >= CHECK_END_MS) { lastEndCheck = Date.now(); await onGame(here); }
+  }
+
+  async function onGame(r) {
+    const game = await getGame(r.id);
+    if (!ended(game)) {
+      if (!seenLive.has(r.id)) { seenLive.add(r.id); await send({ type: 'watch', id: r.id, team: r.team }); }
+      return;
+    }
+    if (!seenLive.has(r.id)) { done.add(r.id); return; }           // an old game's page
+    // it just ended: give the summary page a moment to open, since its label settles NM vs Turbo
+    await new Promise((ok) => setTimeout(ok, 8000));
+    const now = route();
+    if (now && now.id === r.id && now.summary) return;
+    await finish(r, null, game);
+  }
+
+  async function onSummary(r) {
+    const text = document.body.innerText;
+    if (!/\d\s*RATING\b/i.test(text)) return;                      // still loading
+    if (text !== lastText) { lastText = text; return; }            // wait until it has stopped changing
+    const ask = await send({ type: 'summary', id: r.id, team: r.team, text });
+    if (!ask || ask.status !== 'fetch') { done.add(r.id); return; }
+    await finish(r, text, await getGame(r.id));
+  }
+
+  async function finish(r, text, data, at = Date.now()) {
+    if (done.has(r.id)) return;
+    done.add(r.id);
+    const res = await send({ type: 'finish', id: r.id, team: r.team, text, data, me: await myId(), at });
+    if (!res) return;
+    if (res.status === 'recorded') note(true, res, res.detail);
+    else if (res.status === 'failed') note(false, res, res.reason);
+    else if (res.status === 'error') { note(false, { label: r.team ? 'Team Duels' : 'Duels', format: r.team ? 'team' : 'duels' }, res.reason); }
+  }
+
+  // Left the game before its summary showed (or closed the tab): look again shortly, up to three times.
+  async function lateCheck(r, at, tries) {
+    await new Promise((ok) => setTimeout(ok, tries ? 60000 : 5000));
+    if (!alive() || done.has(r.id) || (here && here.id === r.id)) return;
+    const game = await getGame(r.id);
+    if (ended(game)) await finish(r, null, game, at);
+    else if (tries < 2) await lateCheck(r, at, tries + 1);
+  }
+  async function unfinishedBusiness() {
+    const list = await send({ type: 'watching' });
+    for (const [id, v] of Object.entries(list || {})) {
+      const now = route();
+      if (v && v.at && !(now && now.id === id) && !done.has(id)) { const g = await getGame(id); if (ended(g)) await finish({ id, team: !!v.team }, null, g, v.at); }
+    }
+  }
+
+  // ---------- the small note in the corner ----------
+  function note(ok, { label, format }, detail) {
+    document.querySelectorAll('.ggsl-note').forEach((n) => n.remove());
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    const box = el('div', 'ggsl-note ' + (ok ? 'ok' : 'bad'));
+    box.setAttribute('role', 'status');
+    const text = el('span', 'ggsl-text');
+    const sub = el('span', 'ggsl-sub');
+    sub.append(el('span', 'ggsl-chip ' + (format === 'team' ? 'team' : 'duels'), label), ' ' + (detail || ''));
+    text.append(el('b', '', ok ? 'Match recorded' : 'Match not recorded'), sub);
+    box.append(el('span', 'ggsl-icon', ok ? '✓' : '!'), text);
+    document.body.append(box);
+    setTimeout(() => box.classList.add('out'), ok ? 4500 : 9000);
+    setTimeout(() => box.remove(), ok ? 5000 : 9500);
+  }
+
+  const timer = setInterval(async () => {
+    if (!alive()) { clearInterval(timer); return; }                // the extension was updated: its new copy takes over
+    if (busy) return;
+    busy = true;
+    try { await tick(); } catch (_) { /* tried again next second */ } finally { busy = false; }
+  }, 1000);
+  setTimeout(() => { if (alive()) unfinishedBusiness().catch(() => {}); }, 4000);
+})();

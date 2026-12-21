@@ -1,0 +1,13 @@
+body { width: 320px; background: var(--card); }
+#pop { padding: 14px; min-height: 120px; display: flex; flex-direction: column; gap: 12px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.box { background: var(--raise); border-radius: 10px; padding: 10px 12px; }
+.box .value { font-size: 26px; font-weight: 650; line-height: 1.2; }
+.box div:not(.value) { font-size: 12.5px; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: grid; grid-template-columns: 72px 1fr 40px; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--rule); font-size: 13px; }
+li:first-child { border-top: 0; }
+li span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li span:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.row { display: flex; justify-content: space-between; font-size: 13px; }
+.alert { background: var(--bad-wash); color: var(--bad); border: 0; border-radius: 10px; padding: 9px 12px; text-align: left; font-weight: 600; cursor: pointer; }
