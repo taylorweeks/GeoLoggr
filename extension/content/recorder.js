@@ -3,9 +3,12 @@
 (() => {
   const API = 'https://game-server.geoguessr.com/api/duels/';
   const CHECK_END_MS = 15000;          // while a game is open: has it ended?
+  const SETTLE_MS = 4000;              // the result is showing, but something else on the page keeps changing
+  const GIVE_UP_MS = 12000;            // the result never showed: go by the game data
   const done = new Set();              // games dealt with in this tab
   const seenLive = new Set();          // games this tab saw in progress
   let path = null, here = null, me = null, busy = false, lastText = '', lastEndCheck = 0;
+  let openedAt = 0, resultAt = 0, tried = false;   // the summary page that is open
 
   const alive = () => { try { return !!chrome.runtime.id; } catch (_) { return false; } };
   const send = (msg) => chrome.runtime.sendMessage(msg);
@@ -31,7 +34,7 @@
   async function tick() {
     if (location.pathname !== path) {
       const left = here;
-      path = location.pathname; here = route(); lastText = '';
+      path = location.pathname; here = route(); lastText = ''; openedAt = Date.now(); resultAt = 0; tried = false;
       if (left && !left.summary && seenLive.has(left.id) && !done.has(left.id) && !(here && here.id === left.id)) lateCheck(left, Date.now(), 0);
       if (here && !here.summary && !done.has(here.id)) lastEndCheck = 0;
     }
@@ -56,17 +59,23 @@
 
   async function onSummary(r) {
     const text = document.body.innerText;
-    if (!/\d\s*RATING\b/i.test(text)) return;                      // still loading
-    if (text !== lastText) { lastText = text; return; }            // wait until it has stopped changing
+    const now = Date.now(), showing = /\d\s*RATING\b/i.test(text);
+    if (showing && !resultAt) resultAt = now;
+    const settled = showing && (text === lastText || now - resultAt >= SETTLE_MS);
+    lastText = text;
+    if (!settled && (tried || now - openedAt < GIVE_UP_MS)) return;
+    tried = true;
     const ask = await send({ type: 'summary', id: r.id, team: r.team, text });
-    if (!ask || ask.status !== 'fetch') { done.add(r.id); return; }
+    if (!ask || ask.status !== 'fetch') { if (settled || !ask || ask.status !== 'old') done.add(r.id); return; }
     await finish(r, text, await getGame(r.id));
   }
 
   async function finish(r, text, data, at = Date.now()) {
     if (done.has(r.id)) return;
     done.add(r.id);
-    const res = await send({ type: 'finish', id: r.id, team: r.team, text, data, me: await myId(), at });
+    let res;
+    try { res = await send({ type: 'finish', id: r.id, team: r.team, text, data, me: await myId(), at }); }
+    catch (_) { res = { status: 'error', reason: 'GeoLoggr didn’t answer. Refresh this page to try again.' }; }
     if (!res) return;
     if (res.status === 'recorded') note(true, res, res.detail);
     else if (res.status === 'failed') note(false, res, res.reason);
