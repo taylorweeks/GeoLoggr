@@ -22,10 +22,10 @@ export const idOf = async (ctx) => { const w = ctx.serviceWorkers()[0] || await 
 // ---------- the stand-in site ----------
 export const state = {};   // game id → { finished, data, text }
 const stamp = (d) => d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-export function add(id, { change = 14, label = 'Turbo', when = new Date(), pageChange = change, rated = true } = {}) {
+export function add(id, { change = 14, label = 'Turbo', when = new Date(), pageChange = change, rated = true, moving = false } = {}) {
   const win = change > 0, side = (t, p, r, c, hp) => ({ id: t, health: hp, players: [{ playerId: p, progressChange: { rankedSystemProgress: { ratingBefore: r, ratingAfter: r + c } } }] });
   state[id] = { finished: true,
-    data: () => ({ status: state[id].finished ? 'Finished' : 'Started', options: { isRated: rated, movementOptions: { forbidMoving: true }, map: { name: 'A <b>Map</b>' } }, currentRoundNumber: 6, result: { winningTeamId: win ? 'a' : 'b' }, teams: [side('a', 'me', 1000, change, win ? 2400 : 0), side('b', 'x', 1040, -change, win ? 0 : 900)] }),
+    data: () => ({ status: state[id].finished ? 'Finished' : 'Started', options: { isRated: rated, movementOptions: { forbidMoving: !moving }, map: { name: 'A <b>Map</b>' } }, currentRoundNumber: 6, result: { winningTeamId: win ? 'a' : 'b' }, teams: [side('a', 'me', 1000, change, win ? 2400 : 0), side('b', 'x', 1040, -change, win ? 0 : 900)] }),
     text: `<pre>Duels - ${label}\n${stamp(when)}\n${win ? 'VICTORY!' : 'DEFEAT!'}\n${pageChange > 0 ? '+' : ''}${pageChange} RATING\nROUND 6\n${win ? '2,400 HP\n0 HP' : '0 HP\n900 HP'}</pre>` };
 }
 export async function mock(ctx) {

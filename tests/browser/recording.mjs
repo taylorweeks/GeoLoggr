@@ -29,6 +29,18 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     assert.equal((await games()).length, 2);
     await dash.getByText('Not recorded').waitFor({ state: 'detached' });
   });
+  await step('a moving game that an older version refused is recorded with "Record now"', async () => {
+    const id = G + 6;
+    add(id, { change: 8, label: 'Moving', moving: true, when: new Date(Date.now() - 86400000) });
+    await dash.evaluate((x) => chrome.storage.local.set({ skipped: [{ id: x, format: 'duels', reason: 'Moving games are not tracked', at: Date.now() }] }), id);
+    await dash.getByText('Moving games are not tracked').waitFor();
+    const [tab] = await Promise.all([ctx.waitForEvent('page'), dash.getByRole('button', { name: 'Record now' }).click()]);
+    await tab.locator('.ggsl-note.ok').waitFor(); await tab.close();
+    assert.equal((await games()).find((g) => g.id === id).mode, 'Moving');
+    await dash.getByText('Not recorded').waitFor({ state: 'detached' });
+    await open('overview'); await dash.getByRole('group', { name: 'Modes' }).getByRole('button', { name: 'Moving' }).click(); await dash.getByText('1 won, 0 lost').first().waitFor(); await shot('moving');
+    await open('games');
+  });
   await step('leaving a game before its summary still records it; unranked games are ignored', async () => {
     add(G + 4, { change: 11 }); state[G + 4].finished = false;
     const d = state[G + 4].data; state[G + 4].data = () => { const x = d(); x.options.movementOptions = { forbidMoving: true, forbidZooming: true, forbidRotating: true }; return x; };
@@ -38,7 +50,7 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     await geo.locator('.ggsl-note.ok').waitFor({ timeout: 12000 });
     assert.equal((await games()).find((g) => g.id.endsWith('4')).mode, 'NMPZ');
     add(G + 5, { rated: false }); await geo.goto(`https://www.geoguessr.com/duels/${G}5/summary`); await geo.waitForTimeout(3500);
-    assert.equal((await games()).length, 3);
+    assert.equal((await games()).length, 4);
   });
   await step('pages that are not games cause no traffic', async () => { state.calls = 0; await geo.goto('https://www.geoguessr.com/'); await geo.waitForTimeout(6000); assert.equal(state.calls, 0); await geo.close(); });
 });
