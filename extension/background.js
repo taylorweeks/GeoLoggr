@@ -1,6 +1,6 @@
 // GeoLoggr — background worker. Sleeps until a GeoGuessr tab reports a finished game, checks it and stores it.
 import { getGame, putGame, getSettings } from './core/db.js';
-import { parsePage, readResult } from './core/recorder.js';
+import { isConflict, isFinished, parsePage, readResult } from './core/recorder.js';
 import { FORMATS } from './core/games.js';
 
 const store = chrome.storage.local;
@@ -65,33 +65,51 @@ async function finish(msg) {
   inFlight.add(msg.id);
   try {
     if (await getGame(msg.id)) return { status: 'have' };
-    const res = readResult(msg);
+    // a game being tried again keeps the time it was first seen, in case the page doesn't give one
+    const before = ((await store.get('skipped')).skipped || []).find((x) => x.id === msg.id);
+    const at = before ? before.at : msg.at;
+    const res = readResult({ ...msg, at });
     if (res.status === 'unranked') { await forget(msg.id); status('Finished an unranked game: not recorded.'); return res; }
     const format = res.game ? res.game.format : res.format;
     if (!recording(await getSettings(), format)) { await forget(msg.id); return { status: 'off' }; }
     const label = FORMATS[format];
     if (res.status === 'failed') {
-      await change('skipped', [], (list) => [...list.filter((x) => x.id !== msg.id), { id: msg.id, format, reason: res.reason, at: Date.now() }].slice(-50));
+      await change('skipped', [], (list) => [...list.filter((x) => x.id !== msg.id), { id: msg.id, format, reason: res.reason, at: before ? before.at : Date.now() }].slice(-50));
       await forget(msg.id);
       status(`${label} not recorded: ${res.reason}.`);
       return { status: 'failed', label, format, reason: res.reason };
     }
-    await putGame(res.game);
-    await forget(msg.id);
-    await change('skipped', [], (list) => list.filter((x) => x.id !== msg.id));
-    await change('wanted', [], (list) => list.filter((x) => x !== msg.id));
-    const { mode, change: c, rating, map } = res.game;
-    const detail = [mode, (c > 0 ? '+' : '−') + Math.abs(c), rating ? '→ ' + rating : '', map || ''].filter(Boolean).join(' · ');
-    status(`Recorded ${label}: ${detail}.`);
-    return { status: 'recorded', label, format, detail };
+    return await save(res.game);
   } finally { inFlight.delete(msg.id); }
 }
 
-// "Record now" on a game that failed a check: allow it whatever its age, and open its summary.
+async function save(game) {
+  await putGame(game);
+  await forget(game.id);
+  await change('skipped', [], (list) => list.filter((x) => x.id !== game.id));
+  await change('wanted', [], (list) => list.filter((x) => x !== game.id));
+  const label = FORMATS[game.format];
+  const { mode, change: c, rating, map } = game;
+  const detail = [mode, (c > 0 ? '+' : '−') + Math.abs(c), rating ? '→ ' + rating : '', map || ''].filter(Boolean).join(' · ');
+  status(`Recorded ${label}: ${detail}.`);
+  return { status: 'recorded', label, format: game.format, detail };
+}
+
+// "Record now" on a game that failed a check. First straight from GeoGuessr's game data, with no page involved.
+// If that isn't enough (NM and Turbo look alike there, or the page disagreed with it), open the summary and read both.
 async function retry({ id, format }) {
+  const item = ((await store.get('skipped')).skipped || []).find((x) => x.id === id);
+  if (item && !isConflict(item.reason)) {
+    try {
+      const { data } = await fetchJSON({ url: `https://game-server.geoguessr.com/api/duels/${encodeURIComponent(id)}` });
+      const { data: profile } = await fetchJSON({ url: 'https://www.geoguessr.com/api/v3/profiles' });
+      const res = isFinished(data) && readResult({ id, team: format === 'team', text: null, data, me: profile.user.id, at: item.at });
+      if (res && res.status === 'game') return await save(res.game);
+    } catch (_) { /* not readable from here: the page can still do it */ }
+  }
   await change('wanted', [], (list) => [...list.filter((x) => x !== id), id].slice(-20));
   await chrome.tabs.create({ url: `https://www.geoguessr.com/${format === 'team' ? 'team-duels' : 'duels'}/${encodeURIComponent(id)}/summary` });
-  return { status: 'ok' };
+  return { status: 'opened' };
 }
 
 // Backup route for when the page itself isn't allowed to read the game server. GeoGuessr's own servers only.

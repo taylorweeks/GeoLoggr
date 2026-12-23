@@ -134,6 +134,9 @@ export function verify(apiData, pageData, team) {
   return { ok: true, rec: { mode, change, rating, opp: api.oppRating, map: api.map, rounds, hp, oppHp } };
 }
 
+// Did the page and the game data contradict each other? Then neither can be trusted alone later.
+export const isConflict = (reason) => /differs|says (win|loss)/.test(reason);
+
 // → { status: 'game', game } | { status: 'unranked' } | { status: 'failed', reason, format }
 export function readResult({ id, team, text, data, me, at }) {
   const api = isFinished(data) ? parseGame(data, me, team) : null;

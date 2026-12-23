@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GeoLoggr",
-  "version": "5.0.1",
+  "version": "5.0.2",
   "description": "Records every ranked GeoGuessr duel and team duel, and shows what really moves your rating.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqxf/bcDPrzmbOgKzT4G8Aswqf9QbT15DwWMn+R8FULH7c0/ZriUVUftYsrxL9PF1sTVhz01h/pbyZr1siKEUk/93UrQhOihgV9ritH+2X/6r3TesH8e1zV/LFWp6DJkyG0hvMWGZwvok8AXwjWLfzazW8mzs/doYWrU8Mbyj/WhTeJkrAnQpHmWITz47+WWGYMHlmjHXcJvz9bhTLZ/p0BbGbUyJhhSjVlse/n+qVIORz+9oNsd7WDZKoNeNBCaazosmF3brhxJIEXYsYhs15vcDZGnvatMACQX+YrCgXX/BTz+8uiJyctSY76ctq50R3XwSHM5C1eWgAaPjTBs1ywIDAQAB",
   "minimum_chrome_version": "123",

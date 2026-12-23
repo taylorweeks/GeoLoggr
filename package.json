@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "npm run -s check && node --test tests/*.test.js",
-    "test:browser": "node tests/browser/recording.mjs & node tests/browser/data.mjs & node tests/browser/views.mjs & wait",
+    "test:browser": "node tests/browser/recording.mjs & node tests/browser/record-now.mjs & node tests/browser/data.mjs & node tests/browser/views.mjs & wait",
     "check": "for f in $(find extension tests -name \"*.js\" -o -name \"*.mjs\"); do node --input-type=module --check < $f || exit 1; done"
   }
 }

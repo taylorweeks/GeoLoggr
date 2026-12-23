@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { run, step, add, state } from './setup.js';
+
+await run(async ({ ctx, dash, games, open, shot }) => {
+  const geo = await ctx.newPage(), G = 'aaaaaaaa-0000-4000-8000-00000000000', day = new Date(Date.now() - 86400000);
+  const refuse = async (id, reason = 'Moving games are not tracked') => {
+    await dash.evaluate(([x, r, at]) => chrome.storage.local.set({ skipped: [{ id: x, format: 'duels', reason: r, at }] }), [id, reason, day.getTime()]);
+    await dash.getByText(reason).waitFor();
+  };
+  const recordNow = async () => { const [tab] = await Promise.all([ctx.waitForEvent('page'), dash.getByRole('button', { name: 'Record now' }).click()]); return tab; };
+  const cleared = () => dash.getByText('Not recorded', { exact: true }).waitFor({ state: 'detached' });
+
+  await open('games');
+  await step('"Record now" on a refused moving game: from its summary page', async () => {
+    add(G + 6, { change: 8, label: 'Moving', moving: true, when: day }); await refuse(G + 6);
+    const tab = await recordNow(); await tab.locator('.ggsl-note.ok').waitFor(); await tab.close();
+    assert.equal((await games()).find((g) => g.id === G + 6).mode, 'Moving'); await cleared();
+    await open('overview'); await dash.getByRole('cell', { name: 'Moving' }).first().waitFor(); await dash.getByText('1 won, 0 lost').first().waitFor(); await shot('moving');
+    await open('games');
+  });
+  await step('"Record now" when the page never shows the result: from the game data, dated when it was played', async () => {
+    add(G + 7, { change: 9, moving: true, page: '<p>Game breakdown</p>' }); await refuse(G + 7);
+    const tab = await recordNow(); await tab.locator('.ggsl-note.ok').waitFor({ timeout: 20000 }); await tab.close();
+    const g = (await games()).find((x) => x.id === G + 7);
+    assert.deepEqual([g.mode, g.change, g.date], ['Moving', 9, await dash.evaluate((t) => new Date(t).toLocaleDateString('sv'), day.getTime())]); await cleared();
+  });
+  await step('a page whose text never stops changing', async () => {
+    add(G + 8, { change: 7 }); state[G + 8].text += '<i id="c"></i><script>setInterval(() => { document.getElementById("c").textContent = Date.now(); }, 100)</script>';
+    await geo.goto(`https://www.geoguessr.com/duels/${G}8/summary`); await geo.locator('.ggsl-note.ok').waitFor();
+    assert.equal((await games()).find((x) => x.id === G + 8).change, 7);
+  });
+  await step('"Record now" says so when a game can’t be read', async () => {
+    state[G + 9] = { data: () => ({}), text: '<p>Nothing here</p>' }; await refuse(G + 9);
+    const tab = await recordNow(); await tab.locator('.ggsl-note.bad').waitFor({ timeout: 20000 }); await tab.close();
+    await dash.getByText('ELO change not found').waitFor();
+  });
+  await step('"Record now" without opening a page, but never when the page had disagreed', async () => {
+    const id = 'bbbbbbbb-0000-4000-8000-000000000001', two = 'bbbbbbbb-0000-4000-8000-000000000002';
+    add(id, { change: 6, moving: true }); add(two, { change: 5, moving: true, pageChange: 4, label: 'Moving' });
+    state.direct = true;
+    await refuse(id);
+    const tabs = ctx.pages().length;
+    await dash.getByRole('button', { name: 'Record now' }).click(); await dash.getByText('Recorded Duels: Moving · +6').waitFor();
+    assert.equal(ctx.pages().length, tabs); await cleared();
+    await refuse(two, 'ELO change differs (game data 5, page 4)');
+    const tab = await recordNow(); await tab.locator('.ggsl-note.bad').waitFor(); await tab.close();
+    assert.ok(!(await games()).some((x) => x.id === two));
+    await dash.getByRole('button', { name: 'Dismiss' }).click(); await cleared();
+  });
+});

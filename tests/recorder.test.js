@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { modeFromText, parsePage, readResult, verify } from '../extension/core/recorder.js';
+import { isConflict, modeFromText, parsePage, readResult, verify } from '../extension/core/recorder.js';
 
 const PAGE = 'Duels - Turbo\nDec 20, 2026, 8:14 PM\nVICTORY!\n+14 RATING\nYou\n1014\nVictory!\nROUND 1\n6,000 HP\n5,200 HP\nROUND 6\n2,400 HP\n0 HP\nDefeat!';
 const side = (id, player, before, after, health) => ({ id, health, players: [{ playerId: player, rating: before, progressChange: { rankedSystemProgress: { ratingBefore: before, ratingAfter: after } } }] });
@@ -27,6 +27,8 @@ test('works from the page alone, and from the game data alone when the mode is c
 });
 test('disagreements are refused with a reason', () => {
   assert.match(read({ text: PAGE.replace('+14', '+15') }).reason, /differs/);
+  assert.ok(isConflict(read({ text: PAGE.replace('+14', '+15') }).reason) && isConflict(read({ data: data({ result: { winningTeamId: 'b' } }) }).reason));
+  assert.ok(!isConflict('Moving games are not tracked') && !isConflict(read({ text: null }).reason));
   assert.match(read({ data: data({ result: { winningTeamId: 'b' } }) }).reason, /says loss/);
   assert.match(read({ text: PAGE.replace('Turbo', 'NMPZ') }).reason, /mode differs/);
   assert.match(read({ text: PAGE.replace('Turbo', 'Moving') }).reason, /mode differs/, 'the game data says no moving');

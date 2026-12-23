@@ -22,16 +22,18 @@ export const idOf = async (ctx) => { const w = ctx.serviceWorkers()[0] || await 
 // ---------- the stand-in site ----------
 export const state = {};   // game id → { finished, data, text }
 const stamp = (d) => d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-export function add(id, { change = 14, label = 'Turbo', when = new Date(), pageChange = change, rated = true, moving = false } = {}) {
+export function add(id, { change = 14, label = 'Turbo', when = new Date(), pageChange = change, rated = true, moving = false, page = null } = {}) {
   const win = change > 0, side = (t, p, r, c, hp) => ({ id: t, health: hp, players: [{ playerId: p, progressChange: { rankedSystemProgress: { ratingBefore: r, ratingAfter: r + c } } }] });
   state[id] = { finished: true,
     data: () => ({ status: state[id].finished ? 'Finished' : 'Started', options: { isRated: rated, movementOptions: { forbidMoving: !moving }, map: { name: 'A <b>Map</b>' } }, currentRoundNumber: 6, result: { winningTeamId: win ? 'a' : 'b' }, teams: [side('a', 'me', 1000, change, win ? 2400 : 0), side('b', 'x', 1040, -change, win ? 0 : 900)] }),
-    text: `<pre>Duels - ${label}\n${stamp(when)}\n${win ? 'VICTORY!' : 'DEFEAT!'}\n${pageChange > 0 ? '+' : ''}${pageChange} RATING\nROUND 6\n${win ? '2,400 HP\n0 HP' : '0 HP\n900 HP'}</pre>` };
+    text: page || `<pre>Duels - ${label}\n${stamp(when)}\n${win ? 'VICTORY!' : 'DEFEAT!'}\n${pageChange > 0 ? '+' : ''}${pageChange} RATING\nROUND 6\n${win ? '2,400 HP\n0 HP' : '0 HP\n900 HP'}</pre>` };
 }
 export async function mock(ctx) {
   await ctx.route(/geoguessr\.com/, (route) => {
     const u = new URL(route.request().url());
     const json = (b) => route.fulfill({ json: b, headers: { 'access-control-allow-origin': 'https://www.geoguessr.com', 'access-control-allow-credentials': 'true' } });
+    // state.direct: can the background worker read GeoGuessr itself, or only the page?
+    if (route.request().serviceWorker() && !state.direct) return route.fulfill({ status: 401, body: '' });
     if (u.pathname === '/api/v3/profiles') return json({ user: { id: 'me' } });
     const api = /^\/api\/duels\/(.+)/.exec(u.pathname);
     if (api) { state.calls = (state.calls || 0) + 1; return state[api[1]] ? json(state[api[1]].data()) : route.fulfill({ status: 404, body: '' }); }
