@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePage, readResult, verify } from '../extension/core/recorder.js';
+import { modeFromText, parsePage, readResult, verify } from '../extension/core/recorder.js';
 
 const PAGE = 'Duels - Turbo\nDec 20, 2026, 8:14 PM\nVICTORY!\n+14 RATING\nYou\n1014\nVictory!\nROUND 1\n6,000 HP\n5,200 HP\nROUND 6\n2,400 HP\n0 HP\nDefeat!';
 const side = (id, player, before, after, health) => ({ id, health, players: [{ playerId: player, rating: before, progressChange: { rankedSystemProgress: { ratingBefore: before, ratingAfter: after } } }] });
@@ -29,8 +29,15 @@ test('disagreements are refused with a reason', () => {
   assert.match(read({ text: PAGE.replace('+14', '+15') }).reason, /differs/);
   assert.match(read({ data: data({ result: { winningTeamId: 'b' } }) }).reason, /says loss/);
   assert.match(read({ text: PAGE.replace('Turbo', 'NMPZ') }).reason, /mode differs/);
-  assert.match(read({ text: PAGE.replace('Turbo', 'Moving'), data: null }).reason, /not tracked/);
+  assert.match(read({ text: PAGE.replace('Turbo', 'Moving') }).reason, /mode differs/, 'the game data says no moving');
   assert.equal(read({ data: data({ options: { isRated: false } }) }).status, 'unranked');
+});
+test('moving games are recorded, and "No moving" is not mistaken for one', () => {
+  const moving = data({ options: { isRated: true, movementOptions: { forbidMoving: false, forbidZooming: false, forbidRotating: false } } });
+  assert.equal(read({ text: PAGE.replace('Turbo', 'Moving'), data: moving }).game.mode, 'Moving');
+  assert.equal(read({ text: PAGE.replace('Turbo', 'Moving'), data: null }).game.mode, 'Moving');
+  assert.equal(read({ text: null, data: moving }).game.mode, 'Moving');
+  assert.deepEqual(['Moving', 'No Moving', 'No Move', 'NoMove', 'NM', 'NMPZ', 'Turbo'].map(modeFromText), ['Moving', 'NM', 'NM', 'NM', 'NM', 'NMPZ', 'Turbo']);
 });
 test('team duels never borrow the duels rating, and average the opponents', () => {
   const p = (id, r) => ({ playerId: id, rating: 1, progressChange: { rankedSystemProgress: { ratingBefore: 1, ratingAfter: 2 }, rankedTeamDuelsProgress: { ratingBefore: r, ratingAfter: r - 11 } } });

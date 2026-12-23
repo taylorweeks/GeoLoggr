@@ -1,8 +1,7 @@
 // Reading a finished game: the summary page's text, GeoGuessr's game data, and the checks between them.
 // A game is only recorded when the checks pass. Optional details that don't check out are left empty.
-import { MAX_CHANGE, localDate, localTime, sortKey, cleanGame } from './games.js';
+import { MAX_CHANGE, MODES, localDate, localTime, sortKey, cleanGame } from './games.js';
 
-const TRACKED = ['NM', 'NMPZ', 'Turbo'];
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 // ---------------------------------------------------------------- the summary page
@@ -12,7 +11,7 @@ export function modeFromText(t) {
   const s = String(t || '').toLowerCase();
   if (s.includes('turbo')) return 'Turbo';
   if (s.includes('nmpz')) return 'NMPZ';
-  if (/no ?move|\bnm\b/.test(s)) return 'NM';
+  if (/no ?mov|\bnm\b/.test(s)) return 'NM';   // before Moving: "No moving" contains it
   if (/\bmoving\b/.test(s)) return 'Moving';
   return null;
 }
@@ -124,7 +123,7 @@ export function verify(apiData, pageData, team) {
   if (!page.mode && api.mode === 'NM') return fail('mode not confirmed: this could be NM or Turbo, and the summary page wasn’t read');
   const mode = page.mode || api.mode;
   if (!mode) return fail('mode not found');
-  if (!TRACKED.includes(mode)) return fail(`${mode} games are not tracked`);
+  if (!MODES.includes(mode)) return fail(`${mode} games are not tracked`);
 
   // the page's "You" rating is a duels rating, so it can't stand in for a team rating
   const rating = api.after ?? (team ? null : page.rating);

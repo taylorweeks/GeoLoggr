@@ -1,7 +1,7 @@
 # GeoLoggr
 
 A Chrome extension for **ranked GeoGuessr Duels and Team Duels**. It records every ranked game you
-finish and shows what actually wins and loses you rating, without mistaking luck for a pattern.
+finish (NM, NMPZ, Turbo and Moving) and shows what actually wins and loses you rating, without mistaking luck for a pattern.
 
 Everything stays in your browser. No spreadsheet, no account, no server.
 
