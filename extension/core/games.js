@@ -17,7 +17,7 @@ const int = (v, lo, hi) => {
 };
 export const pad = (n) => String(n).padStart(2, '0');
 export const newId = () => 'x-' + crypto.randomUUID();
-export const hasRealId = (g) => !g.id.startsWith('x-');
+const hasRealId = (g) => !g.id.startsWith('x-');
 export const linkFor = (g) => (hasRealId(g) ? `https://www.geoguessr.com/${g.format === 'team' ? 'team-duels' : 'duels'}/${g.id}/summary` : null);
 
 export function validDate(s) {

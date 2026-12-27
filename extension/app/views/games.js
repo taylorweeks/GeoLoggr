@@ -1,31 +1,31 @@
 // The list of games, games that weren't recorded, and the form to add or change one.
-import * as db from '../core/db.js';
-import { FORMATS, MODES, cleanGame, linkFor, newId, sortKey, localDate } from '../core/games.js';
-import { h, int, many, delta, modeTag, day, when, table, cells, card, toast } from './ui.js';
+import * as db from '../../core/db.js';
+import { FORMATS, cleanGame, linkFor, newId, sortKey, localDate } from '../../core/games.js';
+import { h, int, many, delta, modeTag, day, when, table, cells, card, toast, live, sortHead } from '../ui.js';
 
 const PAGE = 100;
-export function gamesView(app) {
-  const { D } = app, ui = app.ui;
-  const sort = ui.sort || (ui.sort = { key: 'when', dir: -1 });
-  const q = (ui.search || '').trim().toLowerCase();
-  const val = { when: (i) => i, change: (i) => D.change[i], rating: (i) => D.after[i], opp: (i) => D.games[i].opp ?? -1, map: (i) => (D.games[i].map || '').toLowerCase(), rounds: (i) => D.games[i].rounds ?? -1 }[sort.key];
-  const rows = app.ix.filter((i) => !q || (D.games[i].map || '').toLowerCase().includes(q) || D.games[i].date.includes(q)).sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : a - b) * sort.dir; });
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE)), page = Math.min(ui.page || 0, pages - 1);
-  const again = (change) => { Object.assign(ui, change); app.render(); };
-  const head = (key, text, cls = '') => h('th' + cls, { 'aria-sort': sort.key === key ? (sort.dir > 0 ? 'ascending' : 'descending') : null }, h('button', { onclick: () => again({ page: 0, sort: { key, dir: sort.key === key ? -sort.dir : -1 } }) }, text));
-  const list = table([head('when', 'Played', '.l'), h('th.l', null, 'Mode'), head('map', 'Map', '.l'), head('change', 'ELO'), head('rating', 'Rating'), head('opp', 'Opponent'), head('rounds', 'Rounds'), 'HP left', h('th', null, h('span', { hidden: true }, 'Actions'))],
-    rows.slice(page * PAGE, page * PAGE + PAGE).map((i) => {
-      const g = D.games[i], url = linkFor(g);
-      return h('tr', null, cells(h('td', null, day(g.date), g.time ? h('small', null, g.time) : null), h('td.l', null, modeTag(g.mode)), h('td.l', null, g.map || '–'), delta(g.change),
-        h('td', { title: D.known[i] ? null : 'Worked out from ELO changes' }, int(D.after[i])), int(g.opp), int(g.rounds), g.hp === null ? '–' : `${int(g.hp)} – ${int(g.oppHp)}`,
-        h('td', null, url ? h('a', { href: url, target: '_blank', rel: 'noopener' }, 'Open') : null, ' ', h('button.btn.small', { onclick: () => editGame(app, g) }, 'Edit'))));
-    }));
+export function games(app) {
+  const { D } = app, ui = app.ui.games || (app.ui.games = { search: '', page: 0, sort: { key: 'when', dir: -1 } });
+  const BY = { when: (i) => i, change: (i) => D.change[i], rating: (i) => D.after[i], opp: (i) => (Number.isNaN(D.opp[i]) ? -1 : D.opp[i]), map: (i) => (D.games[i].map || '').toLowerCase(), rounds: (i) => D.games[i].rounds ?? -1 };
+  const list = live((again) => {
+    const get = BY[ui.sort.key], q = ui.search.trim().toLowerCase(), head = sortHead(ui, again);
+    const rows = app.ix.filter((i) => !q || (D.games[i].map || '').toLowerCase().includes(q) || D.games[i].date.includes(q)).sort((a, b) => { const x = get(a), y = get(b); return (x < y ? -1 : x > y ? 1 : a - b) * ui.sort.dir; });
+    const pages = Math.max(1, Math.ceil(rows.length / PAGE)), page = ui.page = Math.min(ui.page, pages - 1), turn = (by) => () => { ui.page += by; again(); };
+    if (!rows.length) return h('p.soft', null, 'No games match.');
+    return [table([head('when', 'Played', '.l'), h('th.l', null, 'Mode'), head('map', 'Map', '.l'), head('change', 'ELO'), head('rating', 'Rating'), head('opp', 'Opponent'), head('rounds', 'Rounds'), 'HP left', ''], rows.slice(page * PAGE, page * PAGE + PAGE).map((i) => gameRow(app, i))),
+      h('div.row.foot', null, pages > 1 ? [h('button.btn.small', { disabled: page === 0, onclick: turn(-1) }, 'Previous'), `Page ${page + 1} of ${pages}`, h('button.btn.small', { disabled: page === pages - 1, onclick: turn(1) }, 'Next')] : null, q ? many(rows.length, 'game') + ' found' : null)];
+  });
   return h('div.grid', null, skippedCard(app), gapsCard(app), h('section.card', null,
-    h('header', null, h('h2', null, many(rows.length, 'game')), h('div.row', null,
-      h('input', { type: 'search', id: 'gameSearch', placeholder: 'Find by map or date', 'aria-label': 'Find by map or date', value: ui.search || '', oninput: (e) => { again({ search: e.target.value, page: 0 }); const n = document.getElementById('gameSearch'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }),
-      h('button.btn', { onclick: () => editGame(app, null) }, 'Add a game'))),
-    rows.length ? list : h('p.soft', null, 'No games match.'),
-    pages > 1 ? h('div.row.foot', null, h('button.btn.small', { disabled: page === 0, onclick: () => again({ page: page - 1 }) }, 'Previous'), `Page ${page + 1} of ${pages}`, h('button.btn.small', { disabled: page === pages - 1, onclick: () => again({ page: page + 1 }) }, 'Next')) : null));
+    h('header', null, h('h2', null, many(app.ix.length, 'game')), h('div.row', null,
+      h('input', { type: 'search', placeholder: 'Find by map or date', 'aria-label': 'Find by map or date', value: ui.search, oninput: (e) => { ui.search = e.target.value; ui.page = 0; list.again(); } }),
+      h('button.btn', { onclick: () => editGame(app, null) }, 'Add a game'))), list.el));
+}
+
+function gameRow(app, i) {
+  const { D } = app, g = D.games[i], url = linkFor(g), worked = (ok) => ({ title: ok ? null : 'Worked out from the ELO change', class: ok ? null : 'soft' });
+  return h('tr', null, cells(h('td', null, day(g.date), g.time ? h('small', null, g.time) : null), h('td.l', null, modeTag(g.mode)), h('td.l', null, g.map || '–'), delta(g.change),
+    h('td', worked(D.known[i]), int(D.after[i])), h('td', worked(g.opp !== null || Number.isNaN(D.opp[i])), int(D.opp[i])), int(g.rounds), g.hp === null ? '–' : `${int(g.hp)} – ${int(g.oppHp)}`,
+    h('td', null, url ? h('a', { href: url, target: '_blank', rel: 'noopener' }, 'Open') : null, ' ', h('button.btn.small', { onclick: () => editGame(app, g) }, 'Edit'))));
 }
 
 function skippedCard(app) {
@@ -66,13 +66,13 @@ function gapsCard(app) {
 
 // gap: where a missing game belongs, to fill in what is already known about it
 export function editGame(app, game, gap = null) {
-  const g = game || { format: gap ? gap.b.format : app.filter.format, date: gap ? gap.b.date : localDate(new Date()), time: null, mode: 'NM', change: gap && Math.abs(gap.moved) <= 100 ? gap.moved : null, rating: gap ? gap.to : null, opp: null, map: null, rounds: null, hp: null, oppHp: null };
+  const g = game || { format: gap ? gap.b.format : app.filter.format, date: gap ? gap.b.date : localDate(new Date()), time: null, mode: app.modes[0], change: gap && Math.abs(gap.moved) <= 100 ? gap.moved : null, rating: gap ? gap.to : null, opp: null, map: null, rounds: null, hp: null, oppHp: null };
   const input = (name, label, type, props) => h('label', null, label, h('input', { name, type, value: g[name] ?? '', ...props }));
   const pick = (name, label, options) => h('label', null, label, h('select', { name }, options.map(([v, t]) => h('option', { value: v, selected: g[name] === v }, t))));
   const error = h('div.note.bad', { hidden: true, role: 'alert' });
   const form = h('form', { method: 'dialog', onsubmit: save }, h('h2', null, game ? 'Edit game' : 'Add a game'),
     gap ? h('p.soft', null, `Played between ${day(gap.a.date)} and ${day(gap.b.date)}. Set the mode, and the date if you know it. If more than one game is missing, enter the last one’s own numbers.`) : null, h('div.fields', null,
-    pick('format', 'Type', Object.entries(FORMATS)), pick('mode', 'Mode', MODES.map((m) => [m, m])), input('date', 'Date', 'date', { required: true }), input('time', 'Time', 'time'),
+    pick('format', 'Type', Object.entries(FORMATS)), pick('mode', 'Mode', app.modes.map((m) => [m, m])), input('date', 'Date', 'date', { required: true }), input('time', 'Time', 'time'),
     input('change', 'ELO change (minus for a loss)', 'number', { required: true, min: -100, max: 100 }), input('rating', 'Rating after', 'number', { min: 1, max: 5000 }), input('opp', 'Opponent rating', 'number', { min: 1, max: 5000 }),
     input('map', 'Map', 'text', { maxlength: 80 }), input('rounds', 'Rounds', 'number', { min: 1, max: 50 }), input('hp', 'Your HP left', 'number', { min: 0 }), input('oppHp', 'Opponent HP left', 'number', { min: 0 })), error,
     h('div.row.between', null, h('div', null, game ? h('button.btn.danger', { type: 'button', onclick: remove }, 'Delete game') : null), h('div.row', null, h('button.btn', { type: 'button', onclick: () => box.close() }, 'Cancel'), h('button.btn.main', null, 'Save'))));

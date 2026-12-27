@@ -90,7 +90,7 @@
   // Ordinary games stay quiet when there is nothing to say; "Record now" always gets an answer.
   function answer(r, res) {
     const s = res && res.status;
-    if (s === 'recorded') note(true, res, res.detail);
+    if (s === 'recorded') { if (asked || !res.quiet) note(true, res, res.detail); }
     else if (s === 'failed') note(false, res, res.reason);
     else if (s === 'have') { if (asked) note(true, label(r), 'This game was already saved.'); }
     else if (s === 'error' || asked) note(false, label(r), (res && res.reason) || 'GeoLoggr didn’t answer. Refresh this page to try again.');

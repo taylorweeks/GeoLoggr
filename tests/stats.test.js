@@ -72,14 +72,50 @@ test('filters', () => {
   assert.equal(count({ modes: new Set(['Turbo']) }), 1); assert.equal(count({ from: '2026-01-02', to: '2026-02-01' }), 1);
 });
 
-test('true level: recovers the strength behind the results, and says when it cannot', () => {
-  const D = S.derive(player(7, 120)), ix = all(D), l = S.level(D, ix);
-  assert.ok(l.lo < l.rating && l.rating < l.hi && l.n === 200 && l.guessed === 0);
-  const opp = ix.slice(-200).reduce((s, i) => s + S.expectedScore(l.rating, D.games[i].opp), 0);
-  near(opp, ix.slice(-200).filter((i) => D.win[i]).length, 1e-3);
+test('opponent ratings are worked out from the ELO change, but only when recorded games confirm the formula', () => {
+  const full = player(7, 120), half = full.map((g, k) => (k % 3 ? { ...g, opp: null } : g));
+  const D = S.derive(half), T = S.derive(full), ix = all(D).filter((i) => D.games[i].opp === null);
+  assert.equal(D.k, 25);
+  const off = ix.map((i) => Math.abs(D.opp[i] - T.opp[i]));
+  assert.ok(off.reduce((a, b) => a + b, 0) / ix.length < 12, 'close on average'); assert.ok(Math.max(...off) < 40);
+  const wrong = half.map((g) => (g.opp === null ? g : { ...g, opp: g.opp + 150 }));
+  const W = S.derive(wrong); assert.equal(W.k, null); assert.ok(Number.isNaN(W.opp[ix[0]]));
+  assert.equal(S.derive(player(7, 120, { noOpp: true })).k, null, 'nothing to check against');
+});
+
+test('true level: finds a steady strength, follows one that changes, and says when it cannot', () => {
+  let near_ = 0;
+  for (let r = 0; r < 40; r++) { const D = S.derive(player(900 + r, 60, { skill: 1150 })), l = S.level(D, all(D)); if (l.lo <= 1150 && l.hi >= 1150) near_++; }
+  assert.ok(near_ >= 35, `right for ${near_} of 40`);
+  const a = player(21, 90, { skill: 950 }), b = player(22, 90, { skill: 1250 }).map((g) => ({ ...g, date: g.date.replace(/^\d{4}/, (y) => +y + 2), t: undefined }));
+  const D = S.derive([...a, ...b.map((g) => cleanGame(g).game)]), ix = all(D), l = S.level(D, ix);
+  assert.ok(l.path[a.length - 60] < 1040 && l.rating > 1160, `${l.path[a.length - 60]} then ${l.rating}`);
   assert.equal(S.level(D, ix.slice(0, 10)), null);
-  const E = S.derive(player(7, 120, { noOpp: true }));
-  assert.equal(S.level(E, all(E)).guessed, 200);
+  const E = S.derive(player(7, 120, { noOpp: true })); assert.equal(S.level(E, all(E)).guessed, all(E).length);
+});
+
+test('level by mode finds the weak one', () => {
+  const D = S.derive(player(33, 260, { skill: 1100, edge: (g) => (g.mode === 'NMPZ' ? -0.15 : 0) })), ix = all(D);
+  const m = Object.fromEntries(S.levelByMode(D, ix, S.level(D, ix)).map((x) => [x.mode, x]));
+  assert.ok(m.NMPZ.hi < 0 && m.NM.off > 0 && m.Turbo.off > 0);
+});
+
+test('streaks: independent results look like luck; sticky ones do not', () => {
+  const D = S.derive(player(5, 150)), r = S.streakReport(D, all(D));
+  assert.equal(r.verdict, 'chance');
+  const count = (a) => a.reduce((s, v) => s + v, 0);
+  assert.ok(Math.abs(count(r.wins.real) - count(r.wins.luck)) < 0.12 * count(r.wins.real));
+  const sticky = Array.from({ length: 300 }, (_, k) => game({ date: `2026-01-${String(1 + k % 28).padStart(2, '0')}`, change: Math.floor(k / 4) % 2 ? 10 : -10 }));
+  sticky.forEach((g, k) => { g.date = new Date(Date.UTC(2025, 0, 1 + k)).toISOString().slice(0, 10); g.t = Date.UTC(2025, 0, 1 + k); });
+  const E = S.derive(sticky); assert.equal(S.streakReport(E, all(E)).verdict, 'streaky');
+});
+
+test('climbs and falls, and hidden modes that still count towards the rating', () => {
+  const list = [10, 20, 30, -50, -40, 60, 30].map((change, k) => game({ date: `2026-01-0${k + 1}`, change, mode: k === 6 ? 'Moving' : 'NM' }));
+  const D = S.derive(list), hide = new Set(['Moving']), ix = S.select(D, { format: 'duels', hide }), sw = S.swings(D, all(D));
+  assert.deepEqual([sw.climbs[0].from, sw.climbs[0].to, sw.falls[0].from, sw.falls[0].to], [970, 1060, 1060, 970]);
+  assert.equal(ix.length, 6); assert.equal(D.after[ix[5]], 1030); assert.equal(S.ratingNow(D, ix, hide), 1060); assert.equal(S.ratingNow(D, ix.slice(0, 3), hide), 1060);
+  assert.equal(S.summary(D, ix).net, 30);
 });
 
 test('every view copes with no games, one game, and games with nothing optional filled in', () => {
@@ -87,7 +123,7 @@ test('every view copes with no games, one game, and games with nothing optional 
   for (const list of [[], [game({ date: '2026-01-01' })], bare]) {
     const D = S.derive(list), ix = all(D);
     S.summary(D, ix); S.streaks(D, ix); S.sessionList(D, ix); S.months(D, ix); S.rolling(D, ix, 50); S.cumulativeByMode(D, ix); S.breakdowns(D, ix, settings);
-    S.byMode(D, ix, settings); S.maps(D, ix, settings); S.opponents(D, ix, settings); S.level(D, ix); S.combined(D, ix, settings); S.form(D, ix, settings); S.decay(D, ix);
+    S.byMode(D, ix, settings); S.maps(D, ix, settings); S.opponents(D, ix, settings); S.levelByMode(D, ix, S.level(D, ix)); S.combined(D, ix, settings); S.forecast(D, ix, 1000, S.level(D, ix)); S.streakReport(D, ix); S.winCurve(D, ix); S.ratingBands(D, ix); S.swings(D, ix); S.days(D, ix); S.sessionResults(S.sessionReport(D, ix).real); S.margins(D, ix); S.form(D, ix, settings); S.decay(D, ix);
     S.matches(D, ix, settings); S.records(D, ix); S.findings(S.breakdowns(D, ix, settings).map((b) => b.rows));
   }
 });
@@ -97,9 +133,9 @@ test('10,000 games are worked out quickly', () => {
   const t0 = performance.now();
   const D = S.derive(games), ix = all(D);
   const t1 = performance.now();
-  S.breakdowns(D, ix, settings); S.byMode(D, ix, settings); S.maps(D, ix, settings); S.opponents(D, ix, settings); S.level(D, ix);
+  S.breakdowns(D, ix, settings); S.byMode(D, ix, settings); S.maps(D, ix, settings); S.opponents(D, ix, settings); const lvl = S.level(D, ix); S.levelByMode(D, ix, lvl); S.forecast(D, ix, 1000, lvl); S.streakReport(D, ix); S.sessionReport(D, ix);
   const t2 = performance.now();
   S.combined(D, ix, settings);
-  console.log(`# ${games.length} games: facts ${(t1 - t0).toFixed(0)} ms, every comparison ${(t2 - t1).toFixed(0)} ms, model ${(performance.now() - t2).toFixed(0)} ms`);
+  console.log(`# ${games.length} games: facts ${(t1 - t0).toFixed(0)} ms, everything but the model ${(t2 - t1).toFixed(0)} ms, model ${(performance.now() - t2).toFixed(0)} ms`);
   assert.ok(performance.now() - t0 < 3000);
 });

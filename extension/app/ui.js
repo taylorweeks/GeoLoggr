@@ -25,7 +25,7 @@ export const dec = (v, d = 1) => (ok(v) ? v.toFixed(d).replace('-', '−') : '�
 export const pct = (v, d = 0) => (ok(v) ? (v * 100).toFixed(d) + '%' : '–');
 export const signed = (v, d = 0) => { if (!ok(v)) return '–'; const s = Math.abs(v).toFixed(d); return (Number(s) === 0 ? '' : v > 0 ? '+' : '−') + (d ? s : Number(s).toLocaleString('en-US')); };
 export const many = (n, one, more = one + 's') => `${int(n)} ${n === 1 ? one : more}`;
-export const tone = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+const tone = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
 export const delta = (v, d = 0) => h('span', { class: tone(ok(v) ? Number(v.toFixed(d)) : 0) }, signed(v, d));
 export const modeTag = (m) => h('span.mode', { class: m }, m);
 const parse = (date) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -48,6 +48,16 @@ export function showTip(x, y, content) {
 }
 export const hideTip = () => { tip().hidden = true; };
 
+// Part of a page that redraws by itself, so typing in a search box or sorting doesn't rebuild everything around it.
+export function live(draw) {
+  const el = h('div'), again = () => el.replaceChildren(...[draw(again)].flat().filter(Boolean));
+  again();
+  return { el, again };
+}
+// Column headings that sort: state.sort = { key, dir }
+export const sortHead = (state, again) => (key, text, cls = '') => h('th' + cls, { 'aria-sort': state.sort.key === key ? (state.sort.dir > 0 ? 'ascending' : 'descending') : null },
+  h('button', { onclick: () => { state.sort = { key, dir: state.sort.key === key ? -state.sort.dir : cls === '.l' && key !== 'when' ? 1 : -1 }; state.page = 0; again(); } }, text));
+
 let toastTimer;
 export function toast(text, action, onAction) {
   const t = document.getElementById('toast');
@@ -60,4 +70,12 @@ export function download(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   h('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+// Resolves to true only if the action is confirmed.
+export function confirmBox(title, text, action) {
+  return new Promise((resolve) => {
+    const box = h('dialog', { onclose: () => { resolve(box.returnValue === 'yes'); box.remove(); } }, h('form', { method: 'dialog' }, h('h2', null, title), h('p', null, text),
+      h('div.row', { style: { 'justify-content': 'flex-end' } }, h('button.btn', { value: 'no' }, 'Cancel'), h('button.btn.danger', { value: 'yes' }, action))));
+    document.body.append(box); box.showModal();
+  });
 }

@@ -3,18 +3,31 @@ import * as db from '../core/db.js';
 import * as S from '../core/stats.js';
 import { FORMATS, MODES } from '../core/games.js';
 import { h, many, card } from './ui.js';
-import * as views from './views.js';
-import { gamesView } from './games-view.js';
-import { dataView, settingsView, backup } from './data-view.js';
+import { overview } from './views/overview.js';
+import { progress } from './views/progress.js';
+import { sessions } from './views/sessions.js';
+import { breakdowns } from './views/breakdowns.js';
+import { strength } from './views/strength.js';
+import { maps } from './views/maps.js';
+import { outlook } from './views/outlook.js';
+import { games } from './views/games.js';
+import { backup, data } from './views/data.js';
+import { settings } from './views/settings.js';
 
 const VIEWS = {
-  overview: ['Overview', views.overview], progress: ['Progress', views.progress], breakdowns: ['Breakdowns', views.breakdowns],
-  opponents: ['Opponents', views.opponents], maps: ['Maps', views.maps], games: ['Games', gamesView],
-  data: ['Import & export', dataView], settings: ['Settings', settingsView],
+  overview: ['Overview', overview], progress: ['Progress', progress], sessions: ['Sessions', sessions], breakdowns: ['Breakdowns', breakdowns],
+  strength: ['Strength', strength], maps: ['Maps', maps], outlook: ['Outlook', outlook], games: ['Games', games],
+  data: ['Import & export', data], settings: ['Settings', settings],
 };
 const UNFILTERED = new Set(['data', 'settings']);
 
-export const app = { games: [], batches: [], settings: null, skipped: [], gaps: [], ignoredGaps: [], lastSeen: null, lastBackup: null, D: null, ix: [], filter: { format: 'duels', modes: new Set(), period: 'all', from: '', to: '' }, view: 'overview', ui: {}, memo, refresh, render };
+export const app = {
+  games: [], batches: [], settings: null, skipped: [], gaps: [], ignoredGaps: [], lastSeen: null, lastBackup: null,
+  D: null, ix: [],                                     // facts about every game; the games that match the filters
+  hidden: new Set(), modes: MODES,                     // modes switched off in Settings; the ones to show
+  filter: { format: 'duels', modes: new Set(), period: 'all', from: '', to: '' },
+  view: 'overview', ui: {}, memo, refresh, render,
+};
 
 // Each result is worked out the first time a view needs it, then kept until the games or filters change.
 let cache = new Map();
@@ -24,21 +37,49 @@ const PERIODS = { all: ['All time', {}], d30: ['Last 30 days', { days: 30 }], d9
 function applyFilter() {
   const f = app.filter;
   const range = PERIODS[f.period][1] || { from: f.from || null, to: f.to || null };
-  app.ix = S.select(app.D, { format: f.format, modes: f.modes, ...range });
+  app.ix = S.select(app.D, { format: f.format, modes: f.modes, hide: app.hidden, ...range });
   cache = new Map();
 }
 
+// Everything again: the games, or a setting that changes how they are read, are different.
 async function refresh() {
-  const [games, batches, settings, state] = await Promise.all([db.allGames(), db.allBatches(), db.getSettings(), chrome.storage.local.get(['skipped', 'ignoredGaps', 'lastSeen', 'lastBackup'])]);
-  Object.assign(app, { games, batches, settings, skipped: state.skipped || [], ignoredGaps: state.ignoredGaps || [], lastSeen: state.lastSeen || null, lastBackup: state.lastBackup || null });
-  if (settings.theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = settings.theme;
+  const [games, batches, settings] = await Promise.all([db.allGames(), db.allBatches(), db.getSettings(), readState()]);
+  Object.assign(app, { games, batches, settings, hidden: db.hiddenModes(settings) });
+  app.modes = MODES.filter((m) => !app.hidden.has(m));
+  app.filter.modes = new Set([...app.filter.modes].filter((m) => !app.hidden.has(m)));
+  showTheme();
   app.D = S.derive(games, settings);
-  app.gaps = ['duels', 'team'].flatMap((f) => S.gaps(app.D, f)).filter((g) => !app.ignoredGaps.includes(g.key));
   applyFilter();
   render();
 }
+// Follows the computer until the button is used. Choosing what the computer uses anyway goes back to following it.
+const computerDark = matchMedia('(prefers-color-scheme: dark)');
+const ICONS = {
+  moon: () => h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z' })),
+  sun: () => h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('circle', { cx: 12, cy: 12, r: 4 }), h('path', { d: 'M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' })),
+};
+function showTheme() {
+  const { theme } = app.settings, dark = theme === 'auto' ? computerDark.matches : theme === 'dark', button = document.getElementById('theme');
+  if (theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  const next = dark ? 'light' : 'dark';
+  button.replaceChildren(dark ? ICONS.sun() : ICONS.moon());
+  button.title = `Switch to ${next} mode`;
+  button.setAttribute('aria-label', button.title);
+  button.onclick = async () => {
+    app.settings = await db.saveSettings({ theme: next === (computerDark.matches ? 'dark' : 'light') ? 'auto' : next });
+    showTheme();
+  };
+}
+computerDark.addEventListener('change', () => app.settings && showTheme());
+
+// The small things around the games.
+async function readState() {
+  const { skipped = [], ignoredGaps = [], lastSeen = null, lastBackup = null } = await chrome.storage.local.get(['skipped', 'ignoredGaps', 'lastSeen', 'lastBackup']);
+  Object.assign(app, { skipped, ignoredGaps, lastSeen, lastBackup });
+}
 
 function render() {
+  app.gaps = Object.keys(FORMATS).flatMap((f) => S.gaps(app.D, f)).filter((g) => !app.ignoredGaps.includes(g.key));
   const [title, draw] = VIEWS[app.view];
   document.title = `${title} · GeoLoggr`;
   document.getElementById('title').textContent = title;
@@ -73,7 +114,7 @@ function filters() {
     h('select', { 'aria-label': 'Period', onchange: (e) => set({ period: e.target.value }) }, Object.entries(PERIODS).map(([id, [name]]) => h('option', { value: id, selected: f.period === id }, name))),
     f.period === 'custom' ? h('span.row', null, h('input', { type: 'date', 'aria-label': 'From', value: f.from, onchange: (e) => set({ from: e.target.value }) }), 'to', h('input', { type: 'date', 'aria-label': 'To', value: f.to, onchange: (e) => set({ to: e.target.value }) })) : null,
     h('div.seg', { role: 'group', 'aria-label': 'Modes' }, press(!f.modes.size, { onclick: () => set({ modes: new Set() }) }, 'All modes'),
-      MODES.map((m) => press(f.modes.has(m), { class: 'mode ' + m, onclick: () => { const s = new Set(f.modes); if (!s.delete(m)) s.add(m); set({ modes: s.size === MODES.length ? new Set() : s }); } }, m))),
+      app.modes.map((m) => press(f.modes.has(m), { class: 'mode ' + m, onclick: () => { const s = new Set(f.modes); if (!s.delete(m)) s.add(m); set({ modes: s.size === app.modes.length ? new Set() : s }); } }, m))),
   ].filter(Boolean));
 }
 const remember = () => { const { format, period, from, to } = app.filter; localStorage.setItem('filter', JSON.stringify({ format, period, from, to })); };
@@ -85,9 +126,9 @@ function nudge() {
   document.getElementById('nudge').replaceChildren(...(due ? [h('div.nudge', null, last ? `${many(fresh, 'game')} since your last backup.` : 'Your games are only stored in this browser.', h('button.btn.small', { onclick: () => backup(app) }, 'Back up now'))] : []));
 }
 
+const viewFromAddress = () => (Object.hasOwn(VIEWS, location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
 function go() {
-  const id = location.hash.slice(1);
-  app.view = Object.hasOwn(VIEWS, id) ? id : 'overview';
+  app.view = viewFromAddress();
   render();
   window.scrollTo(0, 0);
 }
@@ -98,15 +139,25 @@ try {
   if (Object.hasOwn(PERIODS, saved.period)) Object.assign(app.filter, { period: saved.period, from: saved.from || '', to: saved.to || '' });
 } catch (_) { /* start with the defaults */ }
 document.getElementById('version').textContent = 'Version ' + chrome.runtime.getManifest().version;
-app.view = Object.hasOwn(VIEWS, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+app.view = viewFromAddress();
 refresh().then(() => {
   // first visit: open on whichever type has games
   if (!localStorage.getItem('filter') && app.games.length && !app.games.some((g) => g.format === 'duels')) { app.filter.format = 'team'; applyFilter(); render(); }
   addEventListener('hashchange', go);
 }, (e) => document.getElementById('view').replaceChildren(card('', 'Your games couldn’t be opened', null, h('p', null, `${e && e.message}. Close other GeoLoggr tabs and reload this one.`))));
 
-// new games recorded while the dashboard is open (not while a dialog or an import is being filled in)
-let timer;
-const later = () => { clearTimeout(timer); timer = setTimeout(() => (document.querySelector('dialog[open]') || app.ui.importing ? later() : refresh()), 250); };
-db.onChange(later);
-chrome.storage.onChanged.addListener((c) => { if (c.skipped || c.ignoredGaps || c.settings || c.lastSeen || c.lastBackup) later(); });
+// Keeps up with games recorded while the dashboard is open, but not while a dialog or an import is being filled in.
+let timer, everything = false;
+function later(all) {
+  everything = everything || all;
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    if (document.querySelector('dialog[open]') || app.ui.importing) { later(false); return; }
+    const full = everything;
+    everything = false;
+    if (full) refresh(); else { await readState(); render(); }
+  }, 250);
+}
+db.onChange(() => later(true));
+const but = (settings) => JSON.stringify({ ...settings, theme: null });   // the theme changes nothing that has to be worked out again
+chrome.storage.onChanged.addListener((c) => { if (c.settings && but(c.settings.oldValue) !== but(c.settings.newValue)) later(true); else if (c.skipped || c.ignoredGaps || c.lastSeen || c.lastBackup) later(false); });

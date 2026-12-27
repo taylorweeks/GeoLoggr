@@ -1,7 +1,7 @@
 // Statistics building blocks. Pure functions, no dependencies.
 
 // log Γ(x), Lanczos approximation
-export function logGamma(x) {
+function logGamma(x) {
   const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.001208650973866179, -0.000005395239384953];
   let y = x, sum = 1.000000000190015;
   const tmp = x + 5.5 - (x + 0.5) * Math.log(x + 5.5);
@@ -10,7 +10,7 @@ export function logGamma(x) {
 }
 
 // regularised incomplete beta I_x(a, b), continued fraction
-export function incompleteBeta(x, a, b) {
+function incompleteBeta(x, a, b) {
   if (x <= 0) return 0;
   if (x >= 1) return 1;
   if (x > (a + 1) / (a + b + 2)) return 1 - incompleteBeta(1 - x, b, a);

@@ -85,7 +85,7 @@ function detectMode(opts) {
 }
 export const isFinished = (game) => !!game && String(game.status).toLowerCase() === 'finished';
 
-export function parseGame(game, me, teamUrl) {
+function parseGame(game, me, teamUrl) {
   const teams = game.teams || [];
   const has = (t) => (t.players || []).some((p) => p.playerId === me);
   const mine = me ? teams.find(has) : null;
