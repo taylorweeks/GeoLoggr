@@ -1,24 +1,29 @@
-// Import, export, backups and settings.
-import * as db from '../core/db.js';
-import { FORMATS, MODES, byTime, cleanGame, planImport, linkFor, localDate } from '../core/games.js';
-import { openXlsx, parseDelimited, toCsv, makeBackup, readBackup } from '../core/files.js';
-import { FIELDS, detect, usable, dateOrder, readRows } from '../core/importer.js';
-import { h, int, many, signed, delta, modeTag, day, when, table, cells, card, toast, download } from './ui.js';
+// Import, export and backups.
+import * as db from '../../core/db.js';
+import { FORMATS, byTime, cleanGame, planImport, linkFor, localDate } from '../../core/games.js';
+import { openXlsx, parseDelimited, toCsv, makeBackup, readBackup } from '../../core/files.js';
+import { FIELDS, detect, usable, dateOrder, readRows } from '../../core/importer.js';
+import { h, int, many, signed, delta, modeTag, day, when, table, cells, card, toast, download, live, confirmBox } from '../ui.js';
 
 const left = (t) => h('th.l', null, t);
 
-export async function backup(app) {
-  const games = app.games.slice().sort(byTime);
-  download(`geologgr-backup-${localDate(new Date())}.json`, makeBackup(games, app.settings), 'application/json');
-  await chrome.storage.local.set({ lastBackup: { at: Date.now(), games: games.length } });
+// what: 'all', 'duels' or 'team'
+const pick = (app, what) => app.games.filter((g) => what === 'all' || g.format === what).sort(byTime);
+const NAMES = { all: 'games', duels: 'duels', team: 'team-duels' };
+export async function backup(app, what = 'all') {
+  const games = pick(app, what);
+  download(`geologgr-backup-${what === 'all' ? '' : NAMES[what] + '-'}${localDate(new Date())}.json`, makeBackup(games, app.settings), 'application/json');
+  if (what === 'all') await chrome.storage.local.set({ lastBackup: { at: Date.now(), games: games.length } });
   toast(`Backup saved to your downloads: ${many(games.length, 'game')}`);
 }
-function exportCsv(app) {
-  download(`geologgr-games-${localDate(new Date())}.csv`, toCsv(app.games.slice().sort(byTime).map((g) => ({ ...g, link: linkFor(g) }))), 'text/csv');
+function exportCsv(app, what) {
+  const games = pick(app, what).filter((g) => !app.hidden.has(g.mode));
+  download(`geologgr-${NAMES[what]}-${localDate(new Date())}.csv`, toCsv(games.map((g) => ({ ...g, link: linkFor(g) }))), 'text/csv');
+  toast(`Spreadsheet saved to your downloads: ${many(games.length, 'game')}`);
 }
 
 // ---------------------------------------------------------------- the page
-export function dataView(app) {
+export function data(app) {
   const work = h('div');                                    // where the import steps appear
   const start = () => { app.ui.importing = false; work.replaceChildren(chooser((source) => step(app, work, source, start))); };
   start();
@@ -26,9 +31,14 @@ export function dataView(app) {
   return h('div.grid', null,
     card('.c7.fill', 'Import', 'From a spreadsheet, or a GeoLoggr backup', work),
     h('div.c5.grid', { style: { 'grid-template-columns': '1fr' } },
-      card('', 'Backup', null, h('p', null, n ? `${many(n, 'game')} stored in this browser. Removing the extension deletes them, so keep a backup.` : 'Nothing to back up yet.'),
-        h('div.row', null, h('button.btn.main', { disabled: !n, onclick: () => backup(app) }, 'Save a backup'), h('button.btn', { disabled: !n, onclick: () => exportCsv(app) }, 'Export as a spreadsheet')),
-        h('p.foot', null, last ? `Last backup: ${when(last.at)}, ${many(last.games, 'game')}.` : 'No backup yet.')),
+      card('', 'Export', null, h('p', null, n ? `${many(n, 'game')} stored in this browser. Removing the extension deletes them, so keep a backup.` : 'Nothing to export yet.'),
+        live((again) => {
+          const count = (w) => pick(app, w).length, what = app.ui.what || 'all';
+          return [h('div.seg', { role: 'group', 'aria-label': 'What to export' }, [['all', 'Everything'], ...Object.entries(FORMATS)].map(([id, name]) => h('button', { 'aria-pressed': String(what === id), onclick: () => { app.ui.what = id; again(); } }, name))),
+            h('div.row', { style: { margin: '12px 0' } }, h('button.btn.main', { disabled: !count(what), onclick: () => backup(app, what) }, 'Save a backup'), h('button.btn', { disabled: !count(what), onclick: () => exportCsv(app, what) }, 'Save a spreadsheet')),
+            h('p.foot', null, 'A backup can be imported on any computer. A spreadsheet (.csv) opens in Excel or Google Sheets, and can be imported too.', what === 'all' ? '' : ` Only ${FORMATS[what]} will be included.`)];
+        }).el,
+        h('p.foot', null, last ? `Last full backup: ${when(last.at)}, ${many(last.games, 'game')}.` : 'No full backup yet.')),
       card('', 'Using two computers', null, h('p', null, 'Save a backup on one and import it on the other, in both directions. Games are combined: nothing is overwritten, and a game that’s already there isn’t added twice.'))),
     app.batches.length ? card('', 'Past imports', null, table([left('When'), left('File'), 'Added', 'Filled in', ''], app.batches.slice().sort((a, b) => b.at - a.at).map((b) => h('tr', null, cells(when(b.at), h('td.l', null, b.name), int(b.added), int(b.updated), h('button.btn.small.danger', { onclick: () => undo(app, b) }, 'Undo')))))) : null);
 }
@@ -39,14 +49,6 @@ async function undo(app, b) {
   await app.refresh();
   toast(`${many(n, 'game')} removed`);
 }
-function confirmBox(title, text, action) {
-  return new Promise((resolve) => {
-    const box = h('dialog', { onclose: () => { resolve(box.returnValue === 'yes'); box.remove(); } }, h('form', { method: 'dialog' }, h('h2', null, title), h('p', null, text),
-      h('div.row', { style: { 'justify-content': 'flex-end' } }, h('button.btn', { value: 'no' }, 'Cancel'), h('button.btn.danger', { value: 'yes' }, action))));
-    document.body.append(box); box.showModal();
-  });
-}
-
 // ---------------------------------------------------------------- step 1: choose
 function chooser(next) {
   const error = h('div.note.bad', { hidden: true, role: 'alert' });
@@ -59,7 +61,7 @@ function chooser(next) {
       input, h('button.btn.main', { onclick: () => input.click() }, 'Choose a file'), h('p.soft', { style: { margin: '10px auto 0' } }, 'or drop it here: Excel (.xlsx), .csv, or a GeoLoggr backup (.json)')), error,
     h('details', null, h('summary', null, 'Paste cells instead'), h('p.soft', null, 'Copy the rows from Excel or Google Sheets, including the headings, and paste them here.'), area,
       h('button.btn', { style: { 'margin-top': '8px' }, onclick: () => take('Pasted cells', async () => { const rows = parseDelimited(area.value); if (!rows.some((r) => r.some(Boolean))) throw new Error('Paste some rows first.'); return { sheets: [{ name: '', rows }] }; }) }, 'Read these rows')),
-    h('details', null, h('summary', null, 'What should my spreadsheet look like?'), h('p.soft', null, 'One row per game, with a date, a mode (NM, NMPZ, Turbo or Moving) and the ELO change. Rating after the game helps a lot. Time, map, opponent rating, rounds and HP are optional. Your own headings are fine: you can match them up in the next step, and nothing is saved until you confirm.'),
+    h('details', null, h('summary', null, 'What should my spreadsheet look like?'), h('p.soft', null, 'One row per game, with a date, a mode and the ELO change. Rating after the game helps a lot. Time, map, opponent rating, rounds and HP are optional. Your own headings are fine: you can match them up in the next step, and nothing is saved until you confirm.'),
       h('button.btn.small', { onclick: () => download('geologgr-template.csv', toCsv([]), 'text/csv') }, 'Download an empty template')));
 }
 
@@ -133,7 +135,7 @@ function mapper(app, source, parts, redraw, restart) {
       h('div.fields', null,
         det.columns.format === undefined || lacks('type') || p.format ? picker('These games are', p.format, (v) => { p.format = v; }, Object.entries(FORMATS), 'Choose…') : null,
         order === 'ask' ? picker('Dates like 3/4 mean', p.dayFirst === null ? null : p.dayFirst ? 'day' : 'month', (v) => { p.dayFirst = v === null ? null : v === 'day'; }, [['month', 'March 4 (month first)'], ['day', '3 April (day first)']], 'Choose…') : null,
-        !perMode.length && (det.columns.mode === undefined || lacks('mode') || p.mode) ? picker('Mode, where a row doesn’t say', p.mode, (v) => { p.mode = v; }, MODES.map((m) => [m, m]), 'Choose…') : null),
+        !perMode.length && (det.columns.mode === undefined || lacks('mode') || p.mode) ? picker('Mode, where a row doesn’t say', p.mode, (v) => { p.mode = v; }, app.modes.map((m) => [m, m]), 'Choose…') : null),
       h('details', { open: det.columns.date === undefined || (!perMode.length && det.columns.change === undefined && det.columns.rating === undefined) || p.open, ontoggle: (e) => { p.open = e.target.open; } }, h('summary', null, 'Check which column is which'),
         perMode.length ? h('p.soft', null, `ELO changes are read from the ${perMode.join(', ')} columns.`) : null,
         h('div.fields', null, FIELDS.filter((f) => !(perMode.length && (f.id === 'mode' || f.id === 'change' || f.id === 'result'))).map(column)))));
@@ -175,25 +177,4 @@ function preview(app, name, games, problems, unit, restart, extra, option) {
     problems.length ? h('details', null, h('summary', null, `${many(problems.length, unit.toLowerCase())} that can’t be read, and why`), table([left(unit), left('Why')], problems.slice(0, 200).map((p) => h('tr', null, h('td', null, [p.sheet, p.row].filter(Boolean).join(', ')), h('td.l.wrap', null, p.reason))))) : null,
     option, h('div.row', { style: { 'margin-top': '14px' } }, button, restart ? h('button.btn', { onclick: restart }, 'Cancel') : null));
   return out;
-}
-
-// ---------------------------------------------------------------- settings
-export function settingsView(app) {
-  const s = app.settings;
-  const set = async (change) => { await db.saveSettings(change); await app.refresh(); };
-  const row = (title, text, control) => h('div.setting', null, h('div', null, h('strong', null, title), h('div.soft', null, text)), control);
-  const toggle = (key, label) => h('label.switch', null, h('input', { type: 'checkbox', checked: s[key], 'aria-label': label, onchange: (e) => set({ [key]: e.target.checked }) }));
-  const number = (key, label, min, max) => h('input', { type: 'number', value: s[key], min, max, 'aria-label': label, onchange: (e) => set({ [key]: e.target.valueAsNumber }) });
-  return h('div.grid', null,
-    card('', 'Recording', null, row('Duels', 'Record ranked duels', toggle('recordDuels', 'Record duels')), row('Team Duels', 'Record ranked team duels', toggle('recordTeam', 'Record team duels')),
-      h('p.foot', null, app.lastSeen ? `Last activity, ${when(app.lastSeen.at)}: ${app.lastSeen.text}` : 'No activity from a GeoGuessr tab yet. Open geoguessr.com, or refresh it if it was already open.')),
-    card('', 'Statistics', null,
-      row('A session ends after', 'Minutes without a game', number('sessionGap', 'Minutes', 10, 600)),
-      row('Smallest group to judge', 'Groups with fewer games say “Too few games”', number('minGames', 'Games', 10, 200)),
-      row('Close match', 'The winner had this much HP or less', number('closeHp', 'HP', 100, 5000))),
-    card('', 'Appearance', null, row('Theme', 'Automatic follows your computer', h('select', { 'aria-label': 'Theme', onchange: (e) => set({ theme: e.target.value }) }, [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => h('option', { value: v, selected: s.theme === v }, t))))),
-    card('', 'Delete everything', null, row('Delete all games', 'Settings stay. This can’t be undone, so save a backup first.', h('button.btn.danger', { disabled: !app.games.length, onclick: async () => {
-      if (!(await confirmBox(`Delete all ${many(app.games.length, 'game')}?`, 'This can’t be undone.', 'Delete all games'))) return;
-      await db.deleteEverything(); await chrome.storage.local.remove('lastBackup'); await app.refresh(); toast('All games deleted');
-    } }, 'Delete all games'))));
 }

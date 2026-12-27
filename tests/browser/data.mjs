@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run, step, dir, launch, idOf, watchErrors } from './setup.js';
@@ -59,11 +59,24 @@ await run(async ({ id, dash, games, open, shot }) => {
     await dash.getByText('Game deleted').waitFor(); assert.equal((await games()).length, 2);
     await dash.locator('#toast button').click(); await dash.getByText('My map').waitFor(); assert.equal((await games()).length, 3);
   });
+  await step('duels and team duels can be exported on their own', async () => {
+    await dash.evaluate(async () => { const { putGame } = await import('/core/db.js'); const { cleanGame } = await import('/core/games.js'); await putGame(cleanGame({ id: 'team-only-1', format: 'team', date: '2026-05-01', mode: 'NM', change: 7 }).game); });
+    await open('data'); await dash.reload();
+    const read = async (button) => { const [d] = await Promise.all([dash.waitForEvent('download'), dash.getByRole('button', { name: button }).click()]); const f = join(dir, 'part'); await d.saveAs(f); return [d.suggestedFilename(), readFileSync(f, 'utf8')]; };
+    for (const [name, slug, format, n] of [['Team Duels', 'team-duels', 'team', 1], ['Duels', 'duels', 'duels', 3]]) {
+      await dash.getByRole('group', { name: 'What to export' }).getByRole('button', { name, exact: true }).click();
+      const [csvName, csv] = await read('Save a spreadsheet'), [jsonName, json] = await read('Save a backup');
+      assert.match(csvName, new RegExp(`^geologgr-${slug}-\\d`)); assert.match(jsonName, new RegExp(`^geologgr-backup-${slug}-\\d`));
+      assert.equal(csv.trim().split('\n').length, n + 1); assert.deepEqual([...new Set(JSON.parse(json).games.map((g) => g.format))], [format]); assert.equal(JSON.parse(json).games.length, n);
+    }
+    await dash.getByText('No full backup yet').waitFor();
+    await dash.evaluate(async () => (await import('/core/db.js')).deleteGame('team-only-1')); await dash.reload();
+  });
   await step('a backup moves every game to another computer, and merging back adds nothing', async () => {
     await open('data');
     const [d] = await Promise.all([dash.waitForEvent('download'), dash.getByRole('button', { name: 'Save a backup' }).click()]);
     backup = join(dir, 'backup.json'); await d.saveAs(backup);
-    const [c] = await Promise.all([dash.waitForEvent('download'), dash.getByRole('button', { name: 'Export as a spreadsheet' }).click()]);
+    const [c] = await Promise.all([dash.waitForEvent('download'), dash.getByRole('button', { name: 'Save a spreadsheet' }).click()]);
     const csv = join(dir, 'games.csv'); await c.saveAs(csv);
     const here = (await games()).sort((a, b) => (a.id < b.id ? -1 : 1));
     const two = await launch('b'), id2 = await idOf(two);

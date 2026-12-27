@@ -16,7 +16,7 @@ await run(async ({ ctx, id, dash, open, shot }) => {
     console.log(`    ${many.length} games imported in ${Date.now() - t} ms`);
   });
   await open('overview'); await dash.getByRole('button', { name: 'Duels', exact: true }).click();
-  for (const v of ['overview', 'progress', 'breakdowns', 'opponents', 'maps', 'games', 'data', 'settings']) {
+  for (const v of ['overview', 'progress', 'sessions', 'breakdowns', 'strength', 'maps', 'outlook', 'games', 'data', 'settings']) {
     await step(`view: ${v}`, async () => {
       await dash.evaluate((x) => { location.hash = x; }, v); await dash.waitForTimeout(250);
       assert.equal(await dash.evaluate(() => /NaN|undefined|Infinity|\[object/.test(document.querySelector('main').innerText)), false, 'no broken numbers');
@@ -24,10 +24,11 @@ await run(async ({ ctx, id, dash, open, shot }) => {
       await shot('light-' + v);
     });
   }
+  await step('groups with too few games show no range', async () => { await dash.evaluate(() => { location.hash = 'strength'; }); await dash.waitForTimeout(200); assert.ok(await dash.locator('tr.few').count() > 0); assert.equal(await dash.locator('tr.few .span').count(), 0); });
   await step('redraw time per view with the full history', async () => {
     const ms = await dash.evaluate(async () => {
       const out = {}, sel = () => document.querySelector('#filters select');
-      for (const v of ['overview', 'progress', 'breakdowns', 'opponents', 'maps', 'games']) {
+      for (const v of ['overview', 'progress', 'sessions', 'breakdowns', 'strength', 'maps', 'outlook', 'games']) {
         location.hash = v; await new Promise((r) => setTimeout(r, 200));
         const t = performance.now(); sel().value = 'n500'; sel().dispatchEvent(new Event('change')); sel().value = 'all'; sel().dispatchEvent(new Event('change')); out[v] = Math.round(performance.now() - t);
       }
@@ -35,15 +36,29 @@ await run(async ({ ctx, id, dash, open, shot }) => {
     });
     console.log('    ms for two redraws:', JSON.stringify(ms)); assert.ok(Math.max(...Object.values(ms)) < 1500);
   });
+  await step('Moving can be hidden everywhere, without changing the rating', async () => {
+    const pages = ['overview', 'progress', 'sessions', 'breakdowns', 'strength', 'maps', 'outlook', 'games', 'data'];
+    await dash.evaluate(async () => { const { putGame } = await import('/core/db.js'); const { cleanGame } = await import('/core/games.js'); const day = new Date().toISOString().slice(0, 10); for (let k = 0; k < 25; k++) await putGame(cleanGame({ id: 'moving-' + (100 + k), format: 'duels', date: day, mode: 'Moving', map: 'A Moving World', change: 5, t: Date.parse(day) + 60000 + k }).game); });
+    const go = async (v) => { await dash.evaluate((x) => { location.hash = x; }, v); await dash.waitForTimeout(120); };
+    await open('overview'); await dash.reload(); await dash.getByRole('cell', { name: 'Moving' }).first().waitFor();
+    const rating = await dash.locator('.hero').innerText();
+    await go('settings'); await dash.getByLabel('Show Moving games').uncheck(); await dash.waitForTimeout(400);
+    for (const v of pages) { await go(v); assert.ok(!/\bmoving\b/i.test(await dash.locator('body').innerText()), v); }
+    await go('games'); await dash.getByRole('button', { name: 'Add a game' }).click(); assert.equal(await dash.locator('dialog option', { hasText: 'Moving' }).count(), 0); await dash.getByRole('button', { name: 'Cancel' }).click();
+    await go('overview'); assert.equal(await dash.locator('.hero').innerText(), rating, 'the real rating is still shown');
+    const pop = watchErrors(await ctx.newPage()); await pop.goto(`chrome-extension://${id}/popup/popup.html`); await pop.getByText('Open dashboard').waitFor(); assert.ok(!/\bmoving\b/i.test(await pop.locator('body').innerText())); assert.ok((await pop.locator('body').innerText()).includes(rating)); await pop.close();
+    await go('settings'); await dash.getByLabel('Show Moving games').check(); await dash.waitForTimeout(400); await go('overview'); await dash.getByRole('cell', { name: 'Moving' }).first().waitFor();
+    await dash.evaluate(async () => { const { allGames, deleteGame } = await import('/core/db.js'); for (const g of await allGames()) if (g.mode === 'Moving') await deleteGame(g.id); });
+  });
   await step('dark, narrow, filters, chart tooltip, popup', async () => {
     await dash.emulateMedia({ colorScheme: 'dark' });
-    for (const v of ['overview', 'progress', 'breakdowns']) { await open(v); await dash.waitForTimeout(250); await shot('dark-' + v); }
+    for (const v of ['overview', 'progress', 'sessions', 'strength', 'outlook']) { await open(v); await dash.waitForTimeout(250); await shot('dark-' + v); }
     await open('overview'); await dash.waitForTimeout(200);
     const c = await dash.locator('.chart').first().boundingBox(); await dash.mouse.move(c.x + c.width / 2, c.y + 100); await dash.locator('#tip').waitFor(); if (shots) await dash.screenshot({ path: join(shots, 'tooltip.png') });
     await dash.getByRole('button', { name: 'Team Duels' }).click(); await dash.getByText('Team Duels rating').waitFor();
     await dash.getByRole('button', { name: 'NMPZ' }).click(); await dash.waitForTimeout(150);
     await dash.setViewportSize({ width: 420, height: 800 }); await dash.waitForTimeout(250);
-    for (const v of ['overview', 'progress', 'breakdowns', 'data']) { await open(v); await dash.waitForTimeout(150); assert.ok(await dash.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a narrow window: ' + v); await shot('narrow-' + v); }
+    for (const v of ['overview', 'progress', 'sessions', 'breakdowns', 'strength', 'outlook', 'data']) { await open(v); await dash.waitForTimeout(150); assert.ok(await dash.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a narrow window: ' + v); await shot('narrow-' + v); }
     const pop = watchErrors(await ctx.newPage()); await pop.setViewportSize({ width: 320, height: 420 }); await pop.goto(`chrome-extension://${id}/popup/popup.html`); await pop.getByText('Open dashboard').waitFor(); await shot('popup', pop);
     const before = ctx.pages().length; await pop.getByText('Open dashboard').click(); await dash.waitForTimeout(600); assert.ok(ctx.pages().length <= before, 'reuses the open dashboard');
   });

@@ -39,7 +39,8 @@ Needs Chrome or Edge 123 or later, on Windows, Mac or Linux.
 
 ## Two computers
 
-Save a backup on one computer and import it on the other, in both directions. Games are combined:
+Save a backup on one computer and import it on the other, in both directions. (You can also export only duels or
+only team duels.) Games are combined:
 nothing is overwritten, and a game that's already there isn't added twice, even if one copy came from a
 spreadsheet and the other was recorded live.
 
@@ -50,17 +51,21 @@ a good number of games aren't backed up.
 
 | Page | What it shows |
 | --- | --- |
-| Overview | Rating, record, last 50, streak, true level, what stands out, each mode, recent sessions |
-| Progress | Rating and form over time, net ELO by mode, month by month, records, rating lost while away (duels) |
-| Breakdowns | Mode, switching modes, time of day, weekday, game of the session, time into the session, days off, after a win or loss, map familiarity, and all of them together |
-| Opponents | Your true level, and wins against what the ratings predicted |
-| Maps | Every map: win %, ELO a game, best mode |
-| Games | Every game: search, sort, add, edit, delete; plus games that failed a check, and places where a game looks missing |
+| Overview | Rating, record, streak, true level, what stands out, each mode, recent games and sessions |
+| Progress | Rating against true level, form, net ELO by mode, a day-by-day calendar, months, records, biggest climbs and falls |
+| Sessions | ELO by game of the session, how sessions end, warming up and fading, breaks, slow and fast starts |
+| Breakdowns | Mode, switching modes, time of day, weekday, after a win or loss, all of them together, and how matches end |
+| Strength | Your true level overall and by mode, win chance by opponent, ELO by your own rating |
+| Maps | Every map: win %, ELO a game, best mode, and whether new maps cost you |
+| Outlook | Where your rating may go in the next 100 games, the chance of reaching a target, and whether your streaks mean anything |
+| Games | Every game: search, sort, add, edit, delete; games that failed a check; places where a game looks missing |
+
+Settings can hide Moving games everywhere. They're still recorded quietly, so your rating stays right.
 
 ### How it decides what's real
 
 - **ELO per game, not win %.** ELO already allows for who you played, so a "bad Tuesday" can't just be
-  tougher opponents on Tuesdays. It also works for old games with no opponent rating.
+  tougher opponents on Tuesdays.
 - **The groups are fixed in advance** and the same for everyone. None were picked by looking at results.
 - **Sessions count.** Games in one sitting aren't independent, so uncertainty is measured across
   sessions as well as games.
@@ -68,6 +73,16 @@ a good number of games aren't backed up.
   comparison made (false-discovery rate under 5%). "Maybe" means it could still be luck.
 
 In the tests, 150 simulated players whose results were pure luck got a "Clearly" about 2% of the time.
+
+### How the estimates work
+
+- **Opponent strength.** A win pays K × (1 − your chance of winning) and a loss costs K × that chance, so the ELO
+  change alone tells how strong the opponent was, even in games where that wasn't saved. This is only used once
+  your fully recorded games fit the formula to within rounding.
+- **True level** is treated as something unseen that drifts slowly, with every result a noisy look at it. How fast it
+  drifts is learned from your own games.
+- **The forecast** plays your next games out 2,000 times from there. In the tests, its 80% range holds about 80% of
+  the time.
 
 ## Privacy
 
@@ -97,8 +112,9 @@ reason instead of being recorded wrong.
 
 ```
 extension/
-  core/      no browser UI: games, storage, stats, maths, reading files, reading GeoGuessr
-  app/       the dashboard
+  core/      no browser UI: games, storage, reading files, reading GeoGuessr, and the statistics
+             (derive: facts about each game · compare: is it real? · insight: estimates and descriptions)
+  app/       the dashboard: one file per page in views/, shared parts in pieces.js, charts.js and ui.js
   popup/     the toolbar popup
   content/   runs on geoguessr.com and notices finished games
   background.js

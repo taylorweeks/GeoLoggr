@@ -22,6 +22,9 @@
   --nmpz: light-dark(#eb6834, #d95926);
   --turbo: light-dark(#1baf7a, #199e70);
   --moving: light-dark(#eda100, #c98500);
+  --chart: light-dark(#0f7d57, #24b07c);   /* the player, in every chart */
+  --level: light-dark(#6a4ce2, #9887ef);
+  --quiet: light-dark(#a9b3be, #5a697a);
   font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 :root[data-theme="light"] { color-scheme: light; }

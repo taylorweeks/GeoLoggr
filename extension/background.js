@@ -1,5 +1,5 @@
 // GeoLoggr — background worker. Sleeps until a GeoGuessr tab reports a finished game, checks it and stores it.
-import { getGame, putGame, getSettings } from './core/db.js';
+import { getGame, putGame, getSettings, hiddenModes } from './core/db.js';
 import { describe, isConflict, isFinished, parsePage, readResult } from './core/recorder.js';
 import { FORMATS } from './core/games.js';
 
@@ -112,8 +112,9 @@ async function save(game) {
   const label = FORMATS[game.format];
   const { mode, change: c, rating, map } = game;
   const detail = [mode, (c > 0 ? '+' : '−') + Math.abs(c), rating ? '→ ' + rating : '', map || ''].filter(Boolean).join(' · ');
-  status(`Recorded ${label}: ${detail}.`);
-  return { status: 'recorded', label, format: game.format, detail };
+  const quiet = hiddenModes(await getSettings()).has(mode);          // hidden modes are saved without a word
+  status(quiet ? `Recorded ${label}.` : `Recorded ${label}: ${detail}.`);
+  return { status: 'recorded', label, format: game.format, detail, quiet };
 }
 
 // "Record now" on a game that failed a check. First straight from GeoGuessr's game data, with no page involved.

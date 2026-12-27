@@ -27,7 +27,7 @@ export function readMode(v) {
   if (/\bmov(e|ing)\b/.test(s)) return 'Moving';
   return null;
 }
-export function readFormat(v) {
+function readFormat(v) {
   const s = norm(v);
   if (/team|2v2|duo/.test(s)) return 'team';
   if (/duel|solo|1v1|single/.test(s)) return 'duels';

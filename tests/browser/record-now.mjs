@@ -47,6 +47,12 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     tab = await recordNow(); await tab.locator('.ggsl-note.ok').waitFor(); await tab.close(); await cleared();
     await refuse(G + 2); await dash.getByRole('button', { name: 'Record now' }).click(); await dash.getByText('already saved').waitFor(); await cleared();
   });
+  await step('a hidden mode is recorded without a word', async () => {
+    await dash.evaluate(() => chrome.storage.local.set({ settings: { showMoving: false } }));
+    add(G + 5, { change: 3, label: 'Moving', moving: true }); await geo.goto(`https://www.geoguessr.com/duels/${G}5/summary`); await geo.waitForTimeout(3500);
+    assert.equal((await games()).find((g) => g.id === G + 5).mode, 'Moving'); assert.equal(await geo.locator('.ggsl-note').count(), 0);
+    await dash.evaluate(() => chrome.storage.local.set({ settings: {} }));
+  });
   await step('"Record now" without opening a page, but never when the page had disagreed', async () => {
     const id = 'bbbbbbbb-0000-4000-8000-000000000001', two = 'bbbbbbbb-0000-4000-8000-000000000002';
     add(id, { change: 6, moving: true }); add(two, { change: 5, moving: true, pageChange: 4, label: 'Moving' });
