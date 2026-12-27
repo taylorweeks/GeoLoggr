@@ -84,8 +84,11 @@ reason instead of being recorded wrong.
 - **No note after a game**: Settings → Recording shows the last thing a GeoGuessr tab reported. If it's
   old, refresh your GeoGuessr tab.
 - **A red ! on the icon**: a game failed a check. Open Games to see why and click **Record now**.
-- **Updating**: replace the files in the folder, then click the reload arrow on the extension's card in
-  `chrome://extensions`. Your games stay.
+- **Updating**: in `chrome://extensions`, open GeoLoggr's **Details** and look at **Loaded from**: that is the
+  folder Chrome uses. Replace the files in it with the ones from the new `extension` folder, then click the
+  reload arrow on the extension's card and check the version number. Your games stay.
+- **"Record now" doesn't work**: click **Copy report** beside it and include that when you report the problem. It
+  holds game details, but no names.
 
 ## Development
 

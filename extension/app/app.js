@@ -65,14 +65,13 @@ function filters() {
   if (UNFILTERED.has(app.view) || !app.games.length) { box.replaceChildren(); return; }
   const f = app.filter;
   const set = (change) => { Object.assign(f, change); remember(); applyFilter(); render(); };
-  const present = MODES.filter((m) => app.games.some((g) => g.format === f.format && g.mode === m));
   const press = (on, props, ...c) => h('button', { type: 'button', 'aria-pressed': String(on), ...props }, ...c);
   box.replaceChildren(...[
     h('div.seg', { role: 'group', 'aria-label': 'Type of game' }, Object.entries(FORMATS).map(([id, name]) => press(f.format === id, { onclick: () => set({ format: id, modes: new Set() }) }, name))),
     h('select', { 'aria-label': 'Period', onchange: (e) => set({ period: e.target.value }) }, Object.entries(PERIODS).map(([id, [name]]) => h('option', { value: id, selected: f.period === id }, name))),
     f.period === 'custom' ? h('span.row', null, h('input', { type: 'date', 'aria-label': 'From', value: f.from, onchange: (e) => set({ from: e.target.value }) }), 'to', h('input', { type: 'date', 'aria-label': 'To', value: f.to, onchange: (e) => set({ to: e.target.value }) })) : null,
-    present.length > 1 ? h('div.seg', { role: 'group', 'aria-label': 'Modes' }, press(!f.modes.size, { onclick: () => set({ modes: new Set() }) }, 'All modes'),
-      present.map((m) => press(f.modes.has(m), { class: 'mode ' + m, onclick: () => { const s = new Set(f.modes); if (!s.delete(m)) s.add(m); set({ modes: s.size === present.length ? new Set() : s }); } }, m))) : null,
+    h('div.seg', { role: 'group', 'aria-label': 'Modes' }, press(!f.modes.size, { onclick: () => set({ modes: new Set() }) }, 'All modes'),
+      MODES.map((m) => press(f.modes.has(m), { class: 'mode ' + m, onclick: () => { const s = new Set(f.modes); if (!s.delete(m)) s.add(m); set({ modes: s.size === MODES.length ? new Set() : s }); } }, m))),
   ].filter(Boolean));
 }
 const remember = () => { const { format, period, from, to } = app.filter; localStorage.setItem('filter', JSON.stringify({ format, period, from, to })); };
@@ -96,6 +95,7 @@ try {
   if (Object.hasOwn(FORMATS, saved.format)) app.filter.format = saved.format;
   if (Object.hasOwn(PERIODS, saved.period)) Object.assign(app.filter, { period: saved.period, from: saved.from || '', to: saved.to || '' });
 } catch (_) { /* start with the defaults */ }
+document.getElementById('version').textContent = 'Version ' + chrome.runtime.getManifest().version;
 app.view = Object.hasOwn(VIEWS, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 refresh().then(() => {
   // first visit: open on whichever type has games

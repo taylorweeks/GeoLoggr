@@ -34,6 +34,19 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     const tab = await recordNow(); await tab.locator('.ggsl-note.bad').waitFor({ timeout: 20000 }); await tab.close();
     await dash.getByText('ELO change not found').waitFor();
   });
+  await step('"Record now" on an unranked game, a saved game, and with recording switched off: always an answer', async () => {
+    add(G + 1, { rated: false, still: true, page: '<p>Game over</p>' }); await refuse(G + 1);
+    let tab = await recordNow(); await tab.locator('.ggsl-note.wait').waitFor(); await tab.locator('.ggsl-note.bad').waitFor({ timeout: 20000 });
+    assert.match(await tab.locator('.ggsl-note').innerText(), /unranked/); await tab.close();
+    await dash.context().grantPermissions(['clipboard-read', 'clipboard-write']); await dash.bringToFront();
+    await dash.getByRole('button', { name: 'Copy report' }).click(); await dash.getByText('Report copied').waitFor();
+    const report = JSON.parse(await dash.evaluate(() => navigator.clipboard.readText()));
+    assert.equal(report.lastTry.id, G + 1); assert.equal(report.lastTry.summaryPage.result, 'unranked'); assert.ok(report.lastTry.direct);
+    await dash.evaluate(() => chrome.storage.local.set({ settings: { recordDuels: false } }));
+    add(G + 2, { change: 4, label: 'Moving', moving: true, rated: false, when: day }); await refuse(G + 2);
+    tab = await recordNow(); await tab.locator('.ggsl-note.ok').waitFor(); await tab.close(); await cleared();
+    await refuse(G + 2); await dash.getByRole('button', { name: 'Record now' }).click(); await dash.getByText('already saved').waitFor(); await cleared();
+  });
   await step('"Record now" without opening a page, but never when the page had disagreed', async () => {
     const id = 'bbbbbbbb-0000-4000-8000-000000000001', two = 'bbbbbbbb-0000-4000-8000-000000000002';
     add(id, { change: 6, moving: true }); add(two, { change: 5, moving: true, pageChange: 4, label: 'Moving' });

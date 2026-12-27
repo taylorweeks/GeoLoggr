@@ -8,7 +8,7 @@
   const done = new Set();              // games dealt with in this tab
   const seenLive = new Set();          // games this tab saw in progress
   let path = null, here = null, me = null, busy = false, lastText = '', lastEndCheck = 0;
-  let openedAt = 0, resultAt = 0, tried = false;   // the summary page that is open
+  let openedAt = 0, resultAt = 0, tried = false, asked = false;   // the summary page that is open
 
   const alive = () => { try { return !!chrome.runtime.id; } catch (_) { return false; } };
   const send = (msg) => chrome.runtime.sendMessage(msg);
@@ -18,7 +18,7 @@
   };
 
   async function getJSON(url) {
-    try { const r = await fetch(url, { credentials: 'include' }); if (r.ok) return await r.json(); } catch (_) { /* try the other way */ }
+    try { const r = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.json(); } catch (_) { /* try the other way */ }
     const res = await send({ type: 'fetchJSON', url });
     if (!res || res.status !== 'ok') throw new Error((res && res.reason) || 'no answer');
     return res.data;
@@ -34,7 +34,12 @@
   async function tick() {
     if (location.pathname !== path) {
       const left = here;
-      path = location.pathname; here = route(); lastText = ''; openedAt = Date.now(); resultAt = 0; tried = false;
+      path = location.pathname; here = route(); lastText = ''; openedAt = Date.now(); resultAt = 0; tried = false; asked = false;
+      if (here && here.summary) {
+        const a = await send({ type: 'asked', id: here.id });
+        asked = !!(a && a.asked);
+        if (asked && !done.has(here.id)) note('wait', label(here), 'This takes up to 20 seconds.');
+      }
       if (left && !left.summary && seenLive.has(left.id) && !done.has(left.id) && !(here && here.id === left.id)) lateCheck(left, Date.now(), 0);
       if (here && !here.summary && !done.has(here.id)) lastEndCheck = 0;
     }
@@ -66,7 +71,10 @@
     if (!settled && (tried || now - openedAt < GIVE_UP_MS)) return;
     tried = true;
     const ask = await send({ type: 'summary', id: r.id, team: r.team, text });
-    if (!ask || ask.status !== 'fetch') { if (settled || !ask || ask.status !== 'old') done.add(r.id); return; }
+    if (!ask || ask.status !== 'fetch') {
+      if (settled || !ask || ask.status !== 'old') { done.add(r.id); if (asked) answer(r, ask); }
+      return;
+    }
     await finish(r, text, await getGame(r.id));
   }
 
@@ -76,10 +84,16 @@
     let res;
     try { res = await send({ type: 'finish', id: r.id, team: r.team, text, data, me: await myId(), at }); }
     catch (_) { res = { status: 'error', reason: 'GeoLoggr didn’t answer. Refresh this page to try again.' }; }
-    if (!res) return;
-    if (res.status === 'recorded') note(true, res, res.detail);
-    else if (res.status === 'failed') note(false, res, res.reason);
-    else if (res.status === 'error') { note(false, { label: r.team ? 'Team Duels' : 'Duels', format: r.team ? 'team' : 'duels' }, res.reason); }
+    answer(r, res);
+  }
+  const label = (r) => ({ label: r.team ? 'Team Duels' : 'Duels', format: r.team ? 'team' : 'duels' });
+  // Ordinary games stay quiet when there is nothing to say; "Record now" always gets an answer.
+  function answer(r, res) {
+    const s = res && res.status;
+    if (s === 'recorded') note(true, res, res.detail);
+    else if (s === 'failed') note(false, res, res.reason);
+    else if (s === 'have') { if (asked) note(true, label(r), 'This game was already saved.'); }
+    else if (s === 'error' || asked) note(false, label(r), (res && res.reason) || 'GeoLoggr didn’t answer. Refresh this page to try again.');
   }
 
   // Left the game before its summary showed (or closed the tab): look again shortly, up to three times.
@@ -102,14 +116,16 @@
   function note(ok, { label, format }, detail) {
     document.querySelectorAll('.ggsl-note').forEach((n) => n.remove());
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-    const box = el('div', 'ggsl-note ' + (ok ? 'ok' : 'bad'));
+    const wait = ok === 'wait';
+    const box = el('div', 'ggsl-note ' + (wait ? 'wait' : ok ? 'ok' : 'bad'));
     box.setAttribute('role', 'status');
     const text = el('span', 'ggsl-text');
     const sub = el('span', 'ggsl-sub');
     sub.append(el('span', 'ggsl-chip ' + (format === 'team' ? 'team' : 'duels'), label), ' ' + (detail || ''));
-    text.append(el('b', '', ok ? 'Match recorded' : 'Match not recorded'), sub);
-    box.append(el('span', 'ggsl-icon', ok ? '✓' : '!'), text);
+    text.append(el('b', '', wait ? 'Reading this game…' : ok ? 'Match recorded' : 'Match not recorded'), sub);
+    box.append(el('span', 'ggsl-icon', wait ? '…' : ok ? '✓' : '!'), text);
     document.body.append(box);
+    if (wait) return;                                              // replaced by the answer
     setTimeout(() => box.classList.add('out'), ok ? 4500 : 9000);
     setTimeout(() => box.remove(), ok ? 5000 : 9500);
   }

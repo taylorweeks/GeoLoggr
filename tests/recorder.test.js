@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isConflict, modeFromText, parsePage, readResult, verify } from '../extension/core/recorder.js';
+import { describe, isConflict, modeFromText, parsePage, readResult, verify } from '../extension/core/recorder.js';
 
 const PAGE = 'Duels - Turbo\nDec 20, 2026, 8:14 PM\nVICTORY!\n+14 RATING\nYou\n1014\nVictory!\nROUND 1\n6,000 HP\n5,200 HP\nROUND 6\n2,400 HP\n0 HP\nDefeat!';
 const side = (id, player, before, after, health) => ({ id, health, players: [{ playerId: player, rating: before, progressChange: { rankedSystemProgress: { ratingBefore: before, ratingAfter: after } } }] });
@@ -32,7 +32,16 @@ test('disagreements are refused with a reason', () => {
   assert.match(read({ data: data({ result: { winningTeamId: 'b' } }) }).reason, /says loss/);
   assert.match(read({ text: PAGE.replace('Turbo', 'NMPZ') }).reason, /mode differs/);
   assert.match(read({ text: PAGE.replace('Turbo', 'Moving') }).reason, /mode differs/, 'the game data says no moving');
-  assert.equal(read({ data: data({ options: { isRated: false } }) }).status, 'unranked');
+  const still = data({ options: { isRated: false }, teams: [side('a', 'me', 1000, 1000, 2400), side('b', 'them', 1040, 1040, 0)] });
+  assert.equal(read({ text: null, data: still }).status, 'unranked');
+});
+test('a rating that changed means ranked, whatever the flag says', () => {
+  const g = data({ options: { isRated: false, movementOptions: { forbidMoving: false } } });
+  assert.equal(read({ text: null, data: g }).game.mode, 'Moving');
+});
+test('the bug report has no names or ids', () => {
+  const s = JSON.stringify(describe({ team: false, text: PAGE + '\nSomeName', data: data(), me: 'me' }));
+  assert.ok(!/SomeName|them|"me"/.test(s)); assert.match(s, /RATING/);
 });
 test('moving games are recorded, and "No moving" is not mistaken for one', () => {
   const moving = data({ options: { isRated: true, movementOptions: { forbidMoving: false, forbidZooming: false, forbidRotating: false } } });
