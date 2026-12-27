@@ -15,8 +15,7 @@ export function settings(app) {
       row('A session ends after', 'Minutes without a game', number('sessionGap', 'Minutes', 10, 600)),
       row('Smallest group to judge', 'Groups with fewer games say “Too few games”', number('minGames', 'Games', 10, 200)),
       row('Close match', 'The winner had this much HP or less', number('closeHp', 'HP', 100, 5000))),
-    card('', 'Appearance', null, row('Moving games', 'Off hides them everywhere: filters, stats, charts and lists. They’re still saved quietly in the background, so your rating stays right and you can bring them back.', toggle('showMoving', 'Show Moving games')),
-      row('Theme', 'Automatic follows your computer', h('select', { 'aria-label': 'Theme', onchange: (e) => set({ theme: e.target.value }) }, [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => h('option', { value: v, selected: s.theme === v }, t))))),
+    card('', 'Modes', null, row('Moving games', 'Off hides them everywhere: filters, stats, charts and lists. They’re still saved quietly in the background, so your rating stays right and you can bring them back.', toggle('showMoving', 'Show Moving games'))),
     card('', 'Delete everything', null, row('Delete all games', 'Settings stay. This can’t be undone, so save a backup first.', h('button.btn.danger', { disabled: !app.games.length, onclick: async () => {
       if (!(await confirmBox(`Delete all ${many(app.games.length, 'game')}?`, 'This can’t be undone.', 'Delete all games'))) return;
       await db.deleteEverything(); await chrome.storage.local.remove('lastBackup'); await app.refresh(); toast('All games deleted');

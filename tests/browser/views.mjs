@@ -50,6 +50,15 @@ await run(async ({ ctx, id, dash, open, shot }) => {
     await go('settings'); await dash.getByLabel('Show Moving games').check(); await dash.waitForTimeout(400); await go('overview'); await dash.getByRole('cell', { name: 'Moving' }).first().waitFor();
     await dash.evaluate(async () => { const { allGames, deleteGame } = await import('/core/db.js'); for (const g of await allGames()) if (g.mode === 'Moving') await deleteGame(g.id); });
   });
+  await step('the sun and moon button switches the theme and is remembered', async () => {
+    const dark = () => dash.evaluate(() => getComputedStyle(document.body).backgroundColor), button = dash.locator('#theme');
+    await dash.emulateMedia({ colorScheme: 'light' }); await open('settings'); await dash.reload(); await button.locator('svg').waitFor(); const light = await dark();
+    assert.equal(await dash.getByText('Theme').count(), 0);
+    await dash.getByRole('button', { name: 'Switch to dark mode' }).click(); await dash.getByRole('button', { name: 'Switch to light mode' }).waitFor(); assert.notEqual(await dark(), light);
+    await dash.reload(); await dash.getByRole('button', { name: 'Switch to light mode' }).waitFor(); await dash.waitForFunction((l) => getComputedStyle(document.body).backgroundColor !== l, light);
+    const box = await button.boundingBox(); assert.ok(box.x + box.width > 1380 && box.y < 60, 'top right');
+    await dash.getByRole('button', { name: 'Switch to light mode' }).click(); await dash.waitForFunction((l) => getComputedStyle(document.body).backgroundColor === l, light);
+  });
   await step('dark, narrow, filters, chart tooltip, popup', async () => {
     await dash.emulateMedia({ colorScheme: 'dark' });
     for (const v of ['overview', 'progress', 'sessions', 'strength', 'outlook']) { await open(v); await dash.waitForTimeout(250); await shot('dark-' + v); }

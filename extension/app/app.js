@@ -47,11 +47,31 @@ async function refresh() {
   Object.assign(app, { games, batches, settings, hidden: db.hiddenModes(settings) });
   app.modes = MODES.filter((m) => !app.hidden.has(m));
   app.filter.modes = new Set([...app.filter.modes].filter((m) => !app.hidden.has(m)));
-  if (settings.theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = settings.theme;
+  showTheme();
   app.D = S.derive(games, settings);
   applyFilter();
   render();
 }
+// Follows the computer until the button is used. Choosing what the computer uses anyway goes back to following it.
+const computerDark = matchMedia('(prefers-color-scheme: dark)');
+const ICONS = {
+  moon: () => h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z' })),
+  sun: () => h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('circle', { cx: 12, cy: 12, r: 4 }), h('path', { d: 'M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' })),
+};
+function showTheme() {
+  const { theme } = app.settings, dark = theme === 'auto' ? computerDark.matches : theme === 'dark', button = document.getElementById('theme');
+  if (theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  const next = dark ? 'light' : 'dark';
+  button.replaceChildren(dark ? ICONS.sun() : ICONS.moon());
+  button.title = `Switch to ${next} mode`;
+  button.setAttribute('aria-label', button.title);
+  button.onclick = async () => {
+    app.settings = await db.saveSettings({ theme: next === (computerDark.matches ? 'dark' : 'light') ? 'auto' : next });
+    showTheme();
+  };
+}
+computerDark.addEventListener('change', () => app.settings && showTheme());
+
 // The small things around the games.
 async function readState() {
   const { skipped = [], ignoredGaps = [], lastSeen = null, lastBackup = null } = await chrome.storage.local.get(['skipped', 'ignoredGaps', 'lastSeen', 'lastBackup']);
@@ -139,4 +159,5 @@ function later(all) {
   }, 250);
 }
 db.onChange(() => later(true));
-chrome.storage.onChanged.addListener((c) => { if (c.settings) later(true); else if (c.skipped || c.ignoredGaps || c.lastSeen || c.lastBackup) later(false); });
+const but = (settings) => JSON.stringify({ ...settings, theme: null });   // the theme changes nothing that has to be worked out again
+chrome.storage.onChanged.addListener((c) => { if (c.settings && but(c.settings.oldValue) !== but(c.settings.newValue)) later(true); else if (c.skipped || c.ignoredGaps || c.lastSeen || c.lastBackup) later(false); });

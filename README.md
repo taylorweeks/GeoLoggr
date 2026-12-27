@@ -60,7 +60,7 @@ a good number of games aren't backed up.
 | Outlook | Where your rating may go in the next 100 games, the chance of reaching a target, and whether your streaks mean anything |
 | Games | Every game: search, sort, add, edit, delete; games that failed a check; places where a game looks missing |
 
-Settings can hide Moving games everywhere. They're still recorded quietly, so your rating stays right.
+The sun and moon button in the top right switches between light and dark. Settings can hide Moving games everywhere. They're still recorded quietly, so your rating stays right.
 
 ### How it decides what's real
 
