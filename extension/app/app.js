@@ -14,7 +14,7 @@ const VIEWS = {
 };
 const UNFILTERED = new Set(['data', 'settings']);
 
-export const app = { games: [], batches: [], settings: null, skipped: [], lastSeen: null, lastBackup: null, D: null, ix: [], filter: { format: 'duels', modes: new Set(), period: 'all', from: '', to: '' }, view: 'overview', ui: {}, memo, refresh, render };
+export const app = { games: [], batches: [], settings: null, skipped: [], gaps: [], ignoredGaps: [], lastSeen: null, lastBackup: null, D: null, ix: [], filter: { format: 'duels', modes: new Set(), period: 'all', from: '', to: '' }, view: 'overview', ui: {}, memo, refresh, render };
 
 // Each result is worked out the first time a view needs it, then kept until the games or filters change.
 let cache = new Map();
@@ -29,10 +29,11 @@ function applyFilter() {
 }
 
 async function refresh() {
-  const [games, batches, settings, state] = await Promise.all([db.allGames(), db.allBatches(), db.getSettings(), chrome.storage.local.get(['skipped', 'lastSeen', 'lastBackup'])]);
-  Object.assign(app, { games, batches, settings, skipped: state.skipped || [], lastSeen: state.lastSeen || null, lastBackup: state.lastBackup || null });
+  const [games, batches, settings, state] = await Promise.all([db.allGames(), db.allBatches(), db.getSettings(), chrome.storage.local.get(['skipped', 'ignoredGaps', 'lastSeen', 'lastBackup'])]);
+  Object.assign(app, { games, batches, settings, skipped: state.skipped || [], ignoredGaps: state.ignoredGaps || [], lastSeen: state.lastSeen || null, lastBackup: state.lastBackup || null });
   if (settings.theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = settings.theme;
   app.D = S.derive(games, settings);
+  app.gaps = ['duels', 'team'].flatMap((f) => S.gaps(app.D, f)).filter((g) => !app.ignoredGaps.includes(g.key));
   applyFilter();
   render();
 }
@@ -41,9 +42,10 @@ function render() {
   const [title, draw] = VIEWS[app.view];
   document.title = `${title} · GeoLoggr`;
   document.getElementById('title').textContent = title;
+  const look = app.skipped.length + app.gaps.length;
   document.getElementById('nav').replaceChildren(...Object.entries(VIEWS).flatMap(([id, [name]]) => [
     id === 'data' ? h('hr') : null,
-    h('a', { href: '#' + id, 'aria-current': id === app.view ? 'page' : null }, name, id === 'games' && app.skipped.length ? h('span.count', { title: 'Games that need a look' }, app.skipped.length) : null),
+    h('a', { href: '#' + id, 'aria-current': id === app.view ? 'page' : null }, name, id === 'games' && look ? h('span.count', { title: 'Games that need a look' }, look) : null),
   ]).filter(Boolean));
   nudge();
   filters();
@@ -107,4 +109,4 @@ refresh().then(() => {
 let timer;
 const later = () => { clearTimeout(timer); timer = setTimeout(() => (document.querySelector('dialog[open]') || app.ui.importing ? later() : refresh()), 250); };
 db.onChange(later);
-chrome.storage.onChanged.addListener((c) => { if (c.skipped || c.settings || c.lastSeen || c.lastBackup) later(); });
+chrome.storage.onChanged.addListener((c) => { if (c.skipped || c.ignoredGaps || c.settings || c.lastSeen || c.lastBackup) later(); });

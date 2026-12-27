@@ -33,6 +33,18 @@ test('ratings: recorded ones kept, gaps filled from both sides, decay found', ()
   assert.deepEqual(S.decay(D, ix), [{ label: '8–30 days', n: 1, avg: 8, most: 8, total: 8 }], 'only counted between two recorded ratings');
 });
 
+test('missing games: any unexplained move in team duels; in duels not a drop after time away', () => {
+  const pair = (format, before, days = 7) => [game({ format, date: '2026-01-01', time: '20:00', change: 10, rating: 1014 }), game({ format, date: `2026-01-0${1 + days}`, time: '21:00', change: 13, rating: before + 13 })];
+  const found = (list, f) => S.gaps(S.derive(list), f).map((g) => [g.from, g.to, g.moved]);
+  assert.deepEqual(found(pair('team', 1000), 'team'), [[1014, 1000, -14]]);
+  assert.deepEqual(found(pair('team', 1014), 'team'), []);
+  assert.deepEqual(found(pair('duels', 1000), 'duels'), [], 'could be decay');
+  assert.deepEqual(found(pair('duels', 1000, 0), 'duels'), [[1014, 1000, -14]], 'ratings do not decay within a day');
+  assert.deepEqual(found(pair('duels', 1025), 'duels'), [[1014, 1025, 11]], 'ratings never rise on their own');
+  const D = S.derive(pair('team', 1000)); assert.deepEqual(S.decay(D, S.select(D, { format: 'team' })), []);
+  assert.deepEqual(found([game({ format: 'team', date: '2026-01-01', rating: null }), pair('team', 1000)[1]], 'team'), [], 'needs two recorded ratings');
+});
+
 test('sessions: by clock time, across formats and midnight; by date when there are no times', () => {
   const D = S.derive([
     game({ date: '2026-01-01', time: '23:30' }), game({ date: '2026-01-01', time: '23:50', format: 'team' }), game({ date: '2026-01-02', time: '00:20', change: -4 }),

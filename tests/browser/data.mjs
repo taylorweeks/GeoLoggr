@@ -33,6 +33,23 @@ await run(async ({ id, dash, games, open, shot }) => {
     await dash.setInputFiles('#file', bad); await dash.getByText('isn’t a GeoLoggr backup').waitFor();
   });
 
+  await step('a missing team game is spotted, added in the right place, or ignored', async () => {
+    await open('data'); await dash.reload(); await dash.getByText('Paste cells instead').click();
+    await dash.locator('#paste').fill('Date\tTime\tMode\tChange\tRating\n2026-12-02\t20:32\tNM\t10\t1014\n2026-12-09\t22:22\tTurbo\t13\t1013\n2026-12-09\t22:40\tNM\t9\t1030');
+    await dash.getByRole('button', { name: 'Read these rows' }).click(); await dash.getByLabel('These games are').selectOption('team');
+    await dash.getByRole('button', { name: 'Import 3 games' }).click(); await dash.getByText('3 games imported').waitFor();
+    await open('games'); await dash.getByRole('button', { name: 'Team Duels' }).click(); await dash.getByText('Possible missing games').waitFor(); await shot('missing');
+    const row = (t) => dash.getByRole('row', { name: t });
+    await row(/1,014 → 1,000/).getByRole('button', { name: 'Add it' }).click(); await dash.locator('dialog select[name=mode]').selectOption('Moving'); await shot('missing-add'); await dash.getByRole('button', { name: 'Save' }).click(); await dash.getByText('Game added').waitFor();
+    assert.equal(await row(/1,014 → 1,000/).count(), 0);
+    const g = (await games()).filter((x) => x.format === 'team').sort((a, b) => a.t - b.t);
+    assert.deepEqual(g.map((x) => [x.mode, x.change, x.rating]), [['NM', 10, 1014], ['Moving', -14, 1000], ['Turbo', 13, 1013], ['NM', 9, 1030]]);
+    await row(/1,013 → 1,021/).getByRole('button', { name: 'Ignore' }).click(); await dash.getByText('Possible missing games').waitFor({ state: 'detached' });
+    await open('progress'); assert.equal(await dash.getByText('Rating lost while away').count(), 0);
+    for (const x of g) await dash.evaluate(async (id) => (await import('/core/db.js')).deleteGame(id), x.id);
+    await open('games'); await dash.reload(); await dash.getByRole('button', { name: 'Duels', exact: true }).click();
+  });
+
   let backup;
   await step('add, edit, delete and undo a game by hand', async () => {
     await open('games'); await dash.getByRole('button', { name: 'Add a game' }).click();
