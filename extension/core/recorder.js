@@ -137,11 +137,25 @@ export function verify(apiData, pageData, team) {
 // Did the page and the game data contradict each other? Then neither can be trusted alone later.
 export const isConflict = (reason) => /differs|says (win|loss)/.test(reason);
 
+// What was read, for a bug report. No player names, ids or places: only what the checks looked at.
+export function describe({ team, text, data, me }) {
+  const api = data ? parseGame(data, me, team) : null;
+  const lines = (text || '').split('\n').map((x) => x.trim()).filter((x) => x.length < 60 && /rating|duels|victory|defeat|moving|nmpz|turbo|\bnm\b/i.test(x));
+  const o = (data && data.options) || {};
+  const mine = api && me ? (data.teams || []).flatMap((t) => t.players || []).find((p) => p.playerId === me) : null;
+  return {
+    page: text ? { length: text.length, lines: lines.slice(0, 12), read: parsePage(text) } : 'not read',
+    data: data ? { status: data.status, read: api, isRated: o.isRated, mode: o.competitiveGameMode || o.gameMode, movement: o.movementOptions, foundYou: !!mine, progress: mine && mine.progressChange ? Object.keys(mine.progressChange) : null } : 'not read',
+    signedIn: !!me,
+  };
+}
+
 // → { status: 'game', game } | { status: 'unranked' } | { status: 'failed', reason, format }
 export function readResult({ id, team, text, data, me, at }) {
   const api = isFinished(data) ? parseGame(data, me, team) : null;
-  if (api && api.unranked) return { status: 'unranked' };
   const page = text ? parsePage(text) : null;
+  // a rating that changed proves the game was ranked, whatever the "isRated" flag says
+  if (api && api.unranked && api.change === null && !(page && page.change !== null)) return { status: 'unranked' };
   const isTeam = api ? api.team : team;
   const format = isTeam ? 'team' : 'duels';
   const v = verify(api, page, isTeam);

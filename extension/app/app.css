@@ -8,6 +8,7 @@ nav a[aria-current] { background: var(--raise); color: var(--ink); box-shadow: i
 nav hr { width: 100%; border: 0; border-top: 1px solid var(--rule); margin: 8px 0; }
 .count { font-size: 12px; background: var(--bad-mark); color: #fff; border-radius: 99px; padding: 0 7px; }
 #nudge { margin-top: auto; }
+#version { font-size: 12px; padding: 0 8px; }
 .nudge { background: var(--warn-wash); color: var(--warn-ink); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
 .nudge .btn { margin-top: 8px; width: 100%; color: var(--ink); }
 

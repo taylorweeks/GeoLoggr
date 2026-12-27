@@ -34,6 +34,7 @@ function skippedCard(app) {
   const again = async (button, x) => {
     button.disabled = true; button.textContent = 'Reading…';
     const res = await chrome.runtime.sendMessage({ type: 'retry', id: x.id, format: x.format }).catch(() => null);
+    if (res && res.status === 'have') { await app.refresh(); toast('This game was already saved.'); return; }
     if (res && res.status === 'recorded') { await app.refresh(); toast(`Recorded ${res.label}: ${res.detail}`); return; }
     button.disabled = false; button.textContent = 'Record now';
     toast(res && res.status === 'opened' ? 'Reading it from its summary page. The result shows there in a few seconds.' : `Couldn’t read this game${res && res.reason ? ': ' + res.reason : ''}`);
@@ -41,7 +42,12 @@ function skippedCard(app) {
   return card('', 'Not recorded', 'These games failed a check, so nothing was saved', table([h('th.l', null, 'When'), h('th.l', null, 'Type'), h('th.l', null, 'Why'), ''], app.skipped.slice().reverse().map((x) => h('tr', null,
     h('td', null, when(x.at)), h('td.l', null, FORMATS[x.format] || ''), h('td.l.wrap', null, x.reason), h('td', null, h('span.row', { style: { 'justify-content': 'flex-end' } },
       h('button.btn.small.main', { onclick: (e) => again(e.currentTarget, x) }, 'Record now'), h('button.btn.small', { onclick: () => drop(x.id) }, 'Dismiss')))))),
-    h('p.foot', null, '“Record now” reads the game from GeoGuessr again, opening its summary page if it has to.'));
+    h('p.foot', null, '“Record now” reads the game from GeoGuessr again, opening its summary page if it has to. Still stuck? ',
+      h('button.btn.small', { onclick: async () => {
+        const { lastTry = null, lastSeen = null } = await chrome.storage.local.get(['lastTry', 'lastSeen']);
+        const report = { version: chrome.runtime.getManifest().version, browser: navigator.userAgent, notRecorded: app.skipped.slice(-3), lastTry, lastSeen };
+        try { await navigator.clipboard.writeText(JSON.stringify(report, null, 1)); toast('Report copied. It holds game details, but no names.'); } catch (_) { toast('Couldn’t copy. Click the page first, then try again.'); }
+      } }, 'Copy report')));
 }
 
 export function editGame(app, game) {

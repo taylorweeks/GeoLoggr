@@ -14,6 +14,7 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     const [g] = await games();
     assert.deepEqual([g.id, g.mode, g.change, g.rating, g.opp, g.rounds, g.hp, g.src], [G + 1, 'Turbo', 14, 1014, 1040, 6, 2400, 'live']);
   });
+  await step('every mode has a filter, Moving included, before it has any games', async () => { assert.equal(await dash.getByRole('group', { name: 'Modes' }).getByRole('button').count(), 5); assert.match(await dash.locator('#version').innerText(), /^Version \d/); });
   await step('the same summary twice is one game; an old game is left alone', async () => {
     await geo.reload(); await geo.waitForTimeout(3500);
     add(G + 2, { when: new Date(Date.now() - 86400000) }); await geo.goto(`https://www.geoguessr.com/duels/${G}2/summary`); await geo.waitForTimeout(3500);
@@ -37,7 +38,7 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     await geo.evaluate(() => history.pushState({}, '', '/'));
     await geo.locator('.ggsl-note.ok').waitFor({ timeout: 12000 });
     assert.equal((await games()).find((g) => g.id.endsWith('4')).mode, 'NMPZ');
-    add(G + 5, { rated: false }); await geo.goto(`https://www.geoguessr.com/duels/${G}5/summary`); await geo.waitForTimeout(3500);
+    add(G + 5, { rated: false, still: true, page: '<p>Game over</p>' }); await geo.goto(`https://www.geoguessr.com/duels/${G}5/summary`); await geo.waitForTimeout(3500);
     assert.equal((await games()).length, 3);
   });
   await step('pages that are not games cause no traffic', async () => { state.calls = 0; await geo.goto('https://www.geoguessr.com/'); await geo.waitForTimeout(6000); assert.equal(state.calls, 0); await geo.close(); });
