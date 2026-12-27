@@ -20,7 +20,7 @@ export function gamesView(app) {
         h('td', { title: D.known[i] ? null : 'Worked out from ELO changes' }, int(D.after[i])), int(g.opp), int(g.rounds), g.hp === null ? '–' : `${int(g.hp)} – ${int(g.oppHp)}`,
         h('td', null, url ? h('a', { href: url, target: '_blank', rel: 'noopener' }, 'Open') : null, ' ', h('button.btn.small', { onclick: () => editGame(app, g) }, 'Edit'))));
     }));
-  return h('div.grid', null, skippedCard(app), h('section.card', null,
+  return h('div.grid', null, skippedCard(app), gapsCard(app), h('section.card', null,
     h('header', null, h('h2', null, many(rows.length, 'game')), h('div.row', null,
       h('input', { type: 'search', id: 'gameSearch', placeholder: 'Find by map or date', 'aria-label': 'Find by map or date', value: ui.search || '', oninput: (e) => { again({ search: e.target.value, page: 0 }); const n = document.getElementById('gameSearch'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }),
       h('button.btn', { onclick: () => editGame(app, null) }, 'Add a game'))),
@@ -50,12 +50,28 @@ function skippedCard(app) {
       } }, 'Copy report')));
 }
 
-export function editGame(app, game) {
-  const g = game || { format: app.filter.format, date: localDate(new Date()), time: null, mode: 'NM', change: null, rating: null, opp: null, map: null, rounds: null, hp: null, oppHp: null };
+// The rating moved between two games with nothing recorded in between, so a game is missing there.
+function gapsCard(app) {
+  if (!app.gaps.length) return null;
+  const at = (g) => [day(g.date), g.time].filter(Boolean).join(', ');
+  const ignore = async (key) => {
+    const { ignoredGaps = [] } = await chrome.storage.local.get('ignoredGaps');
+    await chrome.storage.local.set({ ignoredGaps: [...ignoredGaps, key].slice(-500) });
+  };
+  return card('', 'Possible missing games', 'Your rating changed here, but no game was recorded', table([h('th.l', null, 'Type'), h('th.l', null, 'After'), h('th.l', null, 'Before'), 'Rating', 'Change', ''],
+    app.gaps.slice().reverse().slice(0, 50).map((x) => h('tr', null, cells(FORMATS[x.b.format], h('td.l', null, at(x.a)), h('td.l', null, at(x.b)), `${int(x.from)} → ${int(x.to)}`, delta(x.moved),
+      h('td', null, h('span.row', { style: { 'justify-content': 'flex-end', 'flex-wrap': 'nowrap' } }, h('button.btn.small.main', { onclick: () => editGame(app, null, x) }, 'Add it'), h('button.btn.small', { onclick: () => ignore(x.key) }, 'Ignore'))))))),
+    h('p.foot', null, 'Look for it in your GeoGuessr history between those two times. If you play on another computer, import its backup first: the game may be there.'));
+}
+
+// gap: where a missing game belongs, to fill in what is already known about it
+export function editGame(app, game, gap = null) {
+  const g = game || { format: gap ? gap.b.format : app.filter.format, date: gap ? gap.b.date : localDate(new Date()), time: null, mode: 'NM', change: gap && Math.abs(gap.moved) <= 100 ? gap.moved : null, rating: gap ? gap.to : null, opp: null, map: null, rounds: null, hp: null, oppHp: null };
   const input = (name, label, type, props) => h('label', null, label, h('input', { name, type, value: g[name] ?? '', ...props }));
   const pick = (name, label, options) => h('label', null, label, h('select', { name }, options.map(([v, t]) => h('option', { value: v, selected: g[name] === v }, t))));
   const error = h('div.note.bad', { hidden: true, role: 'alert' });
-  const form = h('form', { method: 'dialog', onsubmit: save }, h('h2', null, game ? 'Edit game' : 'Add a game'), h('div.fields', null,
+  const form = h('form', { method: 'dialog', onsubmit: save }, h('h2', null, game ? 'Edit game' : 'Add a game'),
+    gap ? h('p.soft', null, `Played between ${day(gap.a.date)} and ${day(gap.b.date)}. Set the mode, and the date if you know it. If more than one game is missing, enter the last one’s own numbers.`) : null, h('div.fields', null,
     pick('format', 'Type', Object.entries(FORMATS)), pick('mode', 'Mode', MODES.map((m) => [m, m])), input('date', 'Date', 'date', { required: true }), input('time', 'Time', 'time'),
     input('change', 'ELO change (minus for a loss)', 'number', { required: true, min: -100, max: 100 }), input('rating', 'Rating after', 'number', { min: 1, max: 5000 }), input('opp', 'Opponent rating', 'number', { min: 1, max: 5000 }),
     input('map', 'Map', 'text', { maxlength: 80 }), input('rounds', 'Rounds', 'number', { min: 1, max: 50 }), input('hp', 'Your HP left', 'number', { min: 0 }), input('oppHp', 'Opponent HP left', 'number', { min: 0 })), error,
@@ -67,8 +83,10 @@ export function editGame(app, game) {
   async function save(e) {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(form));
+    // with no clock time, a missing game goes right before the game that showed it was missing
+    const between = gap && (gap.a.date === gap.b.date ? (gap.a.t + gap.b.t) / 2 : gap.b.t - 1);
     const moved = !game || v.date !== game.date || (v.time || null) !== game.time;
-    const res = cleanGame({ id: game ? game.id : newId(), src: game ? game.src : 'manual', batch: game ? game.batch : null, ...v, t: moved ? sortKey(v.date, v.time || null, game ? game.t % 60000 : 59000) : game.t });
+    const res = cleanGame({ id: game ? game.id : newId(), src: game ? game.src : 'manual', batch: game ? game.batch : null, ...v, t: gap && v.date === gap.b.date && !v.time ? between : moved ? sortKey(v.date, v.time || null, game ? game.t % 60000 : 59000) : game.t });
     if (!res.ok) { error.textContent = `Can’t save: ${res.error}.`; error.hidden = false; return; }
     try { await db.putGame(res.game); } catch (x) { error.textContent = `Can’t save: ${x.message}`; error.hidden = false; return; }
     box.close(); await app.refresh(); toast(game ? 'Game updated' : 'Game added');

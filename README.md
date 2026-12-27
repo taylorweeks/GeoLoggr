@@ -51,11 +51,11 @@ a good number of games aren't backed up.
 | Page | What it shows |
 | --- | --- |
 | Overview | Rating, record, last 50, streak, true level, what stands out, each mode, recent sessions |
-| Progress | Rating and form over time, net ELO by mode, month by month, records, rating lost while away |
+| Progress | Rating and form over time, net ELO by mode, month by month, records, rating lost while away (duels) |
 | Breakdowns | Mode, switching modes, time of day, weekday, game of the session, time into the session, days off, after a win or loss, map familiarity, and all of them together |
 | Opponents | Your true level, and wins against what the ratings predicted |
 | Maps | Every map: win %, ELO a game, best mode |
-| Games | Every game: search, sort, add, edit, delete; plus games that failed a check |
+| Games | Every game: search, sort, add, edit, delete; plus games that failed a check, and places where a game looks missing |
 
 ### How it decides what's real
 
@@ -84,6 +84,9 @@ reason instead of being recorded wrong.
 - **No note after a game**: Settings → Recording shows the last thing a GeoGuessr tab reported. If it's
   old, refresh your GeoGuessr tab.
 - **A red ! on the icon**: a game failed a check. Open Games to see why and click **Record now**.
+- **Possible missing games**: your rating moved between two recorded games with nothing to explain it. Team
+  ratings only change by playing, so a game is missing there. Duels ratings can drop on their own after time
+  away, so those drops aren't flagged.
 - **Updating**: in `chrome://extensions`, open GeoLoggr's **Details** and look at **Loaded from**: that is the
   folder Chrome uses. Replace the files in it with the ones from the new `extension` folder, then click the
   reload arrow on the extension's card and check the version number. Your games stay.

@@ -27,6 +27,7 @@ export function derive(allGames, { sessionGap = 60 } = {}) {
     prev: new Int32Array(n).fill(-1),            // previous game in the same session
     daysOff: new Float64Array(n).fill(NaN),      // days without playing before this session
     hour: new Int8Array(n).fill(-1), weekday: new Int8Array(n), mapNo: new Int32Array(n),
+    before1: new Int32Array(n).fill(-1),         // the game before this one of the same type, in any session
     decay: new Float64Array(n).fill(NaN), gapDays: new Float64Array(n).fill(NaN),
     sessions: 0,
   };
@@ -59,6 +60,7 @@ export function derive(allGames, { sessionGap = 60 } = {}) {
     const s = games[first[D.session[i]]];
     if (g.time && s.time) D.sessionMin[i] = (g.t - s.t) / 60000;
     if (same >= 0) {
+      D.before1[i] = same;
       D.gapDays[i] = D.day[i] - D.day[same];
       if (D.known[i] && D.known[same]) D.decay[i] = D.after[same] - D.before[i];
     }
@@ -407,7 +409,9 @@ export function form(D, ix, settings, recent = 50, before = 200) {
   return row;
 }
 
+// Only duels ratings decay. A team rating never changes without a game, so there a drop is a missing game (see gaps).
 export function decay(D, ix) {
+  ix = ix.filter((i) => !D.team[i]);
   return [['1 day', 1, 1], ['2–3 days', 2, 3], ['4–7 days', 4, 7], ['8–30 days', 8, 30], ['Over 30 days', 31, Infinity]].map(([label, lo, hi]) => {
     const v = ix.filter((i) => D.gapDays[i] >= lo && D.gapDays[i] <= hi && !Number.isNaN(D.decay[i])).map((i) => Math.max(0, D.decay[i]));
     return { label, n: v.length, avg: mean(v), most: v.length ? Math.max(...v) : 0, total: v.reduce((s, x) => s + x, 0) };
@@ -440,6 +444,20 @@ export function records(D, ix) {
   const upsets = ix.filter((i) => D.win[i] && D.games[i].opp !== null && D.games[i].opp > D.before[i]);
   return { peak: best(ix, (i) => D.after[i]), bestSession: best(s, (x) => x.net), worstSession: best(s, (x) => -x.net),
            bestMonth: best(months(D, ix), (m) => m.net), upset: best(upsets, (i) => D.games[i].opp - D.before[i]), ...streaks(D, ix) };
+}
+
+// Places where the rating moved between two recorded games with nothing to explain it: a game is missing there.
+// In duels a drop after a day or more away can be decay, so only other moves count.
+export function gaps(D, format) {
+  const team = format === 'team' ? 1 : 0, out = [];
+  for (let i = 0; i < D.n; i++) {
+    const p = D.before1[i], moved = -D.decay[i];
+    if (D.team[i] !== team || !moved || Number.isNaN(moved)) continue;
+    if (!team && moved < 0 && D.gapDays[i] >= 1) continue;
+    const a = D.games[p], b = D.games[i];
+    out.push({ key: `${a.id}|${b.id}`, a, b, moved, from: D.after[p], to: D.before[i] });
+  }
+  return out;
 }
 
 // The strongest result of each comparison, for the overview. One each: if one mode is bad, the others look good

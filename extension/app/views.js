@@ -141,7 +141,7 @@ export function progress(app) {
       rec.upset === null ? null : ['Biggest upset', day(D.games[rec.upset].date), `beat ${int(D.games[rec.upset].opp)}`],
       ['Longest win streak', '', int(rec.bestW)], ['Longest losing streak', '', int(rec.bestL)],
     ].filter(Boolean).map(([a, b, c]) => h('tr', null, h('td.wrap', null, a, b ? h('div.soft', null, b) : null), h('td', null, c)))))),
-    dec_.some((r) => r.total > 0) ? card('', 'Rating lost while away', 'Your rating when you stopped, minus your rating when you came back', table([left('Time away'), 'Times', 'Average lost', 'Most lost', 'Total lost'], dec_.map((r) => h('tr', null, cells(r.label, int(r.n), dec(r.avg), int(r.most), int(r.total)))))) : null);
+    dec_.some((r) => r.total > 0) ? card('', 'Rating lost while away', 'Duels ratings only: your rating when you stopped, minus your rating when you came back', table([left('Time away'), 'Times', 'Average lost', 'Most lost', 'Total lost'], dec_.map((r) => h('tr', null, cells(r.label, int(r.n), dec(r.avg), int(r.most), int(r.total)))))) : null);
 }
 
 // ---------------------------------------------------------------- breakdowns
