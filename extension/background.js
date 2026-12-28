@@ -1,7 +1,8 @@
 // GeoLoggr — background worker. Sleeps until a GeoGuessr tab reports a finished game, checks it and stores it.
-import { getGame, putGame, getSettings, hiddenModes } from './core/db.js';
-import { describe, isConflict, isFinished, parsePage, readResult } from './core/recorder.js';
-import { FORMATS } from './core/games.js';
+import { allGames, getGame, putGame, getSettings, hiddenModes } from './core/db.js';
+import { makeBackup } from './core/files.js';
+import { describe, isConflict, isFinished, parsePage, parseRounds, readResult } from './core/recorder.js';
+import { FORMATS, byTime, fillIn, localDate } from './core/games.js';
 
 const store = chrome.storage.local;
 const FRESH_MIN = 15;                 // a summary this recent counts as just played
@@ -17,9 +18,9 @@ chrome.runtime.onInstalled.addListener(async () => {
     } catch (_) { /* tab not ready; it connects on its next load */ }
   }
 });
-chrome.runtime.onStartup.addListener(() => badge());
+chrome.runtime.onStartup.addListener(() => { badge(); autoBackup().catch(() => {}); });
 
-const handlers = { asked, summary, finish, watch, watching, fetchJSON, retry, open: openDashboard };
+const handlers = { details, asked, summary, finish, watch, watching, fetchJSON, retry, open: openDashboard };
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   const run = Object.hasOwn(handlers, msg.type) ? handlers[msg.type](msg) : Promise.reject(new Error('unknown message'));
   run.then(reply, (e) => reply({ status: 'error', reason: String((e && e.message) || e) }));
@@ -106,6 +107,7 @@ async function finish(msg) {
 
 async function save(game) {
   await putGame(game);
+  autoBackup().catch(() => {});
   await forget(game.id);
   await change('skipped', [], (list) => list.filter((x) => x.id !== game.id));
   await change('wanted', [], (list) => list.filter((x) => x !== game.id));
@@ -117,16 +119,69 @@ async function save(game) {
   return { status: 'recorded', label, format: game.format, detail, quiet };
 }
 
-// "Record now" on a game that failed a check. First straight from GeoGuessr's game data, with no page involved.
+// A finished game's data and who you are, without a page: directly, or else through a GeoGuessr tab that is open.
+async function readGame(id) {
+  const read = async (url) => {
+    try { return (await fetchJSON({ url })).data; } catch (e) {
+      for (const t of await chrome.tabs.query({ url: 'https://www.geoguessr.com/*' })) {
+        const res = await chrome.tabs.sendMessage(t.id, { type: 'read', url }).catch(() => null);
+        if (res && res.data) return res.data;
+      }
+      throw e;
+    }
+  };
+  const data = await read(`https://game-server.geoguessr.com/api/duels/${encodeURIComponent(id)}`);
+  const profile = await read('https://www.geoguessr.com/api/v3/profiles');
+  return { data, me: (profile && profile.user && profile.user.id) || null };
+}
+
+// Adds the rounds to a game that was saved without them. → 'filled' | 'none' (GeoGuessr has no usable rounds) | 'error'
+async function details({ id }) {
+  const game = await getGame(id);
+  if (!game || game.r) return { status: 'filled' };
+  const { data, me } = await readGame(id);
+  if (!me) throw new Error('you don’t seem to be signed in to GeoGuessr');
+  const { rounds, reason } = isFinished(data) ? parseRounds(data, me) : { rounds: null, reason: 'the game isn’t marked as finished' };
+  // it has to be the same game that was saved: same number of rounds, same winner
+  const wrong = rounds && ((game.rounds !== null && game.rounds !== rounds.length) || (rounds[rounds.length - 1][0] > rounds[rounds.length - 1][1]) !== game.change > 0);
+  if (!rounds || wrong) {
+    await trace(id, 'rounds', { reason: reason || 'the rounds don’t match the saved game', ...describe({ team: game.format === 'team', text: null, data, me }) });
+    return { status: 'none', reason: reason || 'the rounds don’t match the saved game' };
+  }
+  await putGame(fillIn(game, { ...game, r: rounds, rounds: rounds.length }));
+  return { status: 'filled' };
+}
+
+// Once a week, if you turned it on: every game to Downloads/GeoLoggr, one file a month so they don't pile up.
+let backingUp = false;
+async function autoBackup() {
+  const settings = await getSettings();
+  if (!settings.autoBackup || backingUp || !(await chrome.permissions.contains({ permissions: ['downloads'] }))) return;
+  const { lastBackup, lastAuto } = await store.get(['lastBackup', 'lastAuto']);
+  if (lastAuto && Date.now() - lastAuto.at < 7 * 86400000) return;
+  backingUp = true;
+  try {
+    const games = (await allGames()).sort(byTime);
+    // never replace a good backup with a much smaller one, whatever happened to the games here
+    if (!games.length || (lastAuto && games.length < lastAuto.games * 0.9)) return;
+    const bytes = new TextEncoder().encode(makeBackup(games, settings));
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    await chrome.downloads.download({ url: 'data:application/json;base64,' + btoa(text), filename: `GeoLoggr/geologgr-backup-${localDate(new Date()).slice(0, 7)}.json`, conflictAction: 'overwrite', saveAs: false });
+    const done = { at: Date.now(), games: games.length };
+    await store.set({ lastAuto: done, ...(!lastBackup || lastBackup.at < done.at ? { lastBackup: done } : {}) });
+  } finally { backingUp = false; }
+}
+chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings && c.settings.newValue && c.settings.newValue.autoBackup) autoBackup().catch(() => {}); });
+
+// "Record now" on a game that failed a check, or a link that was pasted. First straight from GeoGuessr's game data, with no page involved.
 // If that isn't enough (NM and Turbo look alike there, or the page disagreed with it), open the summary and read both.
 async function retry({ id, format }) {
   const item = ((await store.get('skipped')).skipped || []).find((x) => x.id === id);
   if (await getGame(id)) return already(id);
-  if (item && !isConflict(item.reason)) {
+  if (!item || !isConflict(item.reason)) {
     try {
-      const { data } = await fetchJSON({ url: `https://game-server.geoguessr.com/api/duels/${encodeURIComponent(id)}` });
-      const { data: profile } = await fetchJSON({ url: 'https://www.geoguessr.com/api/v3/profiles' });
-      const input = { id, team: format === 'team', text: null, data, me: profile.user.id, at: item.at };
+      const input = { id, team: format === 'team', text: null, ...(await readGame(id)), at: item ? item.at : null }, { data } = input;
       const res = isFinished(data) && readResult(input);
       await trace(id, 'direct', { result: res ? res.status : 'not finished', reason: res && res.reason, ...describe(input) });
       if (res && res.status === 'game') return await save(res.game);

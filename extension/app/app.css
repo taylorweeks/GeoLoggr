@@ -111,6 +111,7 @@ th[aria-sort="ascending"] button::after { content: " ↑"; } th[aria-sort="desce
 i.won { background: color-mix(in srgb, var(--good-mark) var(--a), var(--card)); } i.lost { background: color-mix(in srgb, var(--bad-mark) var(--a), var(--card)); }
 i.s1 { --a: 45%; } i.s2 { --a: 72%; } i.s3 { --a: 100%; }
 i.lost::after { content: ""; position: absolute; inset: 36%; border-radius: 50%; background: var(--card); }
+.meter { height: 8px; border-radius: 99px; background: var(--raise); overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
 
 .run { display: flex; gap: 2px; height: 170px; align-items: stretch; }

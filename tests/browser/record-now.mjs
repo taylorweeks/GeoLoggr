@@ -21,7 +21,7 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     await open('games');
   });
   await step('"Record now" when the page never shows the result: from the game data, dated when it was played', async () => {
-    add(G + 7, { change: 9, moving: true, page: '<p>Game breakdown</p>' }); await refuse(G + 7);
+    add(G + 7, { change: 9, moving: true, when: day, page: '<p>Game breakdown</p>' }); await refuse(G + 7);
     const tab = await recordNow(); await tab.locator('.ggsl-note.ok').waitFor({ timeout: 20000 }); await tab.close();
     const g = (await games()).find((x) => x.id === G + 7);
     assert.deepEqual([g.mode, g.change, g.date], ['Moving', 9, await dash.evaluate((t) => new Date(t).toLocaleDateString('sv'), day.getTime())]); await cleared();
@@ -30,6 +30,7 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     add(G + 8, { change: 7 }); state[G + 8].text += '<i id="c"></i><script>setInterval(() => { document.getElementById("c").textContent = Date.now(); }, 100)</script>';
     await geo.goto(`https://www.geoguessr.com/duels/${G}8/summary`); await geo.locator('.ggsl-note.ok').waitFor();
     assert.equal((await games()).find((x) => x.id === G + 8).change, 7);
+    await geo.goto('about:blank');                              // an open GeoGuessr tab would answer for the background worker
   });
   await step('"Record now" says so when a game can’t be read', async () => {
     state[G + 9] = { data: () => ({}), text: '<p>Nothing here</p>' }; await refuse(G + 9);

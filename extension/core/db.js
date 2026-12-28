@@ -74,6 +74,7 @@ const DEFAULTS = {
   minGames: 20,      // smaller groups than this are not tested
   closeHp: 1500,     // a match is close when the winner had this much HP or less left
   showMoving: true,  // off: Moving games are still recorded, but nothing shows them
+  autoBackup: false, // save a backup file every week
   theme: 'auto',
 };
 const RANGES = { sessionGap: [10, 600], minGames: [10, 200], closeHp: [100, 5000] };
@@ -81,7 +82,7 @@ const RANGES = { sessionGap: [10, 600], minGames: [10, 200], closeHp: [100, 5000
 export function cleanSettings(raw) {
   const out = { ...DEFAULTS };
   if (!raw || typeof raw !== 'object') return out;
-  for (const k of ['recordDuels', 'recordTeam', 'showMoving']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+  for (const k of ['recordDuels', 'recordTeam', 'showMoving', 'autoBackup']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
   for (const [k, [lo, hi]] of Object.entries(RANGES)) if (Number.isFinite(raw[k])) out[k] = Math.min(hi, Math.max(lo, Math.round(raw[k])));
   if (['auto', 'light', 'dark'].includes(raw.theme)) out.theme = raw.theme;
   return out;

@@ -22,10 +22,17 @@ export const idOf = async (ctx) => { const w = ctx.serviceWorkers()[0] || await 
 // ---------- the stand-in site ----------
 export const state = {};   // game id → { finished, data, text }
 const stamp = (d) => d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-export function add(id, { change = 14, label = 'Turbo', when = new Date(), pageChange = change, rated = true, moving = false, page = null, still = false } = {}) {
-  const win = change > 0, side = (t, p, r, c, hp) => ({ id: t, health: hp, players: [{ playerId: p, progressChange: { rankedSystemProgress: { ratingBefore: r, ratingAfter: r + (still ? 0 : c) } } }] });
+export function add(id, { change = 14, label = 'Turbo', when = new Date(), pageChange = change, rated = true, moving = false, page = null, still = false, rounds = false } = {}) {
+  // six rounds that end on 2,400–0 for a win and 0–900 for a loss
+  const mineWon = change > 0, end = mineWon ? 2400 : 900, scores = (a) => {
+    const winner = [4500, 1000, 4800, 1500, 4900, 4000], loser = [3000, 1000 + (6000 - end), 3300, 1500, 2900, 3000], hp = [6000, 6000], out = [];
+    if (loser[1] > 5000) { loser[3] = 1500 + loser[1] - 5000; loser[1] = 5000; }
+    winner.forEach((w, k) => { const d = w - loser[k]; if (d > 0) hp[1] = Math.max(0, hp[1] - d); else hp[0] = Math.max(0, hp[0] + d); out.push(a === mineWon ? [w, hp[0]] : [loser[k], hp[1]]); });
+    return out;
+  };
+  const win = change > 0, side = (t, p, r, c, hp) => ({ id: t, health: hp, ...(rounds ? { roundResults: scores(t === 'a').map(([m, h], k) => ({ roundNumber: k + 1, score: m, healthAfter: h, multiplier: 1 })) } : {}), players: [{ playerId: p, progressChange: { rankedSystemProgress: { ratingBefore: r, ratingAfter: r + (still ? 0 : c) } } }] });
   state[id] = { finished: true,
-    data: () => ({ status: state[id].finished ? 'Finished' : 'Started', options: { isRated: rated, movementOptions: { forbidMoving: !moving }, map: { name: 'A <b>Map</b>' } }, currentRoundNumber: 6, result: { winningTeamId: win ? 'a' : 'b' }, teams: [side('a', 'me', 1000, change, win ? 2400 : 0), side('b', 'x', 1040, -change, win ? 0 : 900)] }),
+    data: () => ({ status: state[id].finished ? 'Finished' : 'Started', options: { isRated: rated, movementOptions: { forbidMoving: !moving }, map: { name: 'A <b>Map</b>' } }, currentRoundNumber: 6, rounds: Array.from({ length: 6 }, (_, k) => ({ roundNumber: k + 1, startTime: new Date(when.getTime() - 600000 + k * 60000).toISOString(), panorama: { countryCode: 'FR' } })), result: { winningTeamId: win ? 'a' : 'b' }, teams: [side('a', 'me', 1000, change, win ? 2400 : 0), side('b', 'x', 1040, -change, win ? 0 : 900)] }),
     text: page || `<pre>Duels - ${label}\n${stamp(when)}\n${win ? 'VICTORY!' : 'DEFEAT!'}\n${pageChange > 0 ? '+' : ''}${pageChange} RATING\nROUND 6\n${win ? '2,400 HP\n0 HP' : '0 HP\n900 HP'}</pre>` };
 }
 async function mock(ctx) {

@@ -1,6 +1,6 @@
 // Pieces used on more than one page.
 import * as S from '../core/stats.js';
-import { h, int, pct, signed, delta, modeTag, day, table, cells, card } from './ui.js';
+import { h, int, pct, signed, delta, modeTag, day, table, cells, card, toast } from './ui.js';
 import { lineChart, ticks } from './charts.js';
 import { editGame } from './views/games.js';
 
@@ -92,3 +92,10 @@ export function sessionTable(app, list) {
     h('td', null, day(s.date), s.time ? h('small', null, s.time) : null), int(s.n), int(s.w), int(s.l), pct(s.winRate), delta(s.net), int(D.after[s.ix[s.ix.length - 1]]),
     h('td.l', null, h('span.row', null, [...new Set(s.ix.map((i) => D.games[i].mode))].map(modeTag)))))));
 }
+
+// What the last attempt to read a game saw, to paste into a problem report.
+export const copyReport = (app) => h('button.btn.small', { onclick: async () => {
+  const { lastTry = null, lastSeen = null } = await chrome.storage.local.get(['lastTry', 'lastSeen']);
+  const report = { version: chrome.runtime.getManifest().version, browser: navigator.userAgent, notRecorded: app.skipped.slice(-3), lastTry, lastSeen };
+  try { await navigator.clipboard.writeText(JSON.stringify(report, null, 1)); toast('Report copied. It holds game details, but no names.'); } catch (_) { toast('Couldn’t copy. Click the page first, then try again.'); }
+} }, 'Copy report');

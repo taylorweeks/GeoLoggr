@@ -30,3 +30,26 @@ export function player(seed, sessions, { edge = () => 0, mood = 0, noOpp = false
   }
   return games;
 }
+
+// Games decided round by round, the way duels are: 6,000 HP each, the lower score loses the difference times a multiplier.
+// `lean(game, round, hp, last)` adds to your average margin in a round.
+export function roundPlayer(seed, count, { skill = () => 1000, slope = 4, noise = 1900, lean = () => 0 } = {}) {
+  const rnd = random(seed), normal = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()), games = [];
+  let rating = skill(0);
+  for (let g = 0; g < count; g++) {
+    const opp = Math.round(rating + normal() * 90), hp = [6000, 6000], r = [], mode = rnd() < 0.5 ? 'NM' : 'NMPZ';
+    while (hp[0] > 0 && hp[1] > 0 && r.length < 40) {
+      const last = r[r.length - 1], mean = slope * (skill(g) - opp) + lean({ mode, g }, r.length + 1, hp, last);
+      let d = Math.round(mean + noise * normal()) || 1;
+      d = Math.max(-4900, Math.min(4900, d));
+      const low = Math.floor(rnd() * (5000 - Math.abs(d))), mult = r.length < 4 ? 1 : 1 + (r.length - 3) * 0.5;
+      hp[d > 0 ? 1 : 0] = Math.max(0, hp[d > 0 ? 1 : 0] - Math.round(Math.abs(d) * mult));
+      r.push([d > 0 ? low + d : low, d > 0 ? low : low - d, hp[0], hp[1], mult, null]);
+    }
+    const e = expectedScore(rating, opp), change = hp[0] > 0 ? Math.max(1, Math.round(32 * (1 - e))) : -Math.max(1, Math.round(32 * e));
+    rating += change;
+    const day = Date.UTC(2025, 0, 1 + Math.floor(g / 7)), min = 1100 + (g % 7) * 12;
+    games.push(game({ date: new Date(day).toISOString().slice(0, 10), time: `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`, mode, change, rating, opp, rounds: r.length, hp: hp[0], oppHp: hp[1], r }));
+  }
+  return games;
+}

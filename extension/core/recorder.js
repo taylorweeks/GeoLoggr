@@ -1,6 +1,6 @@
 // Reading a finished game: the summary page's text, GeoGuessr's game data, and the checks between them.
 // A game is only recorded when the checks pass. Optional details that don't check out are left empty.
-import { MAX_CHANGE, MODES, localDate, localTime, sortKey, cleanGame } from './games.js';
+import { MAX_CHANGE, MODES, localDate, localTime, sortKey, cleanGame, cleanRounds } from './games.js';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
@@ -83,6 +83,45 @@ function detectMode(opts) {
   if (mv.forbidMoving === false) return 'Moving';
   return null;
 }
+// Every round, or the reason there are none. GeoGuessr's data isn't documented, so the rounds have to agree with
+// themselves and with the result before they are believed.
+export function parseRounds(game, me) {
+  const no = (reason) => ({ rounds: null, reason });
+  const teams = game.teams || [], mine = teams.find((t) => (t.players || []).some((p) => p.playerId === me)), theirs = teams.find((t) => t !== mine);
+  if (!mine || !theirs) return no('you were not found in the game');
+  const a = mine.roundResults, b = theirs.roundResults;
+  if (!Array.isArray(a) || !Array.isArray(b) || !a.length || a.length !== b.length) return no('no list of rounds for both sides');
+  const inOrder = (list) => list.slice().sort((x, y) => x.roundNumber - y.roundNumber);
+  const A = inOrder(a), B = inOrder(b);
+  if (A.some((x, k) => x.roundNumber !== k + 1 || B[k].roundNumber !== k + 1)) return no('round numbers have gaps');
+  const score = (t, x) => {
+    if (num(x.score) !== null) return x.score;
+    if (x.bestGuess && num(x.bestGuess.score) !== null) return x.bestGuess.score;
+    const all = (t.players || []).flatMap((p) => p.guesses || []).filter((g) => g.roundNumber === x.roundNumber).map((g) => num(g.score)).filter((v) => v !== null);
+    return all.length ? Math.max(...all) : null;
+  };
+  const info = new Map((game.rounds || []).map((x) => [x.roundNumber, x]));
+  const rounds = cleanRounds(A.map((x, k) => {
+    const r = info.get(k + 1) || {}, country = r.panorama && r.panorama.countryCode;
+    return [score(mine, x), score(theirs, B[k]), num(x.healthAfter), num(B[k].healthAfter), num(x.multiplier) ?? num(r.damageMultiplier) ?? num(r.multiplier), country ? String(country).toLowerCase() : null];
+  }));
+  if (!rounds) return no('a round has no score');
+  // whoever scored less is the one who loses HP, and the last HP is the final HP
+  for (let k = 0; k < rounds.length; k++) {
+    const [m, t, hp, opp] = rounds[k], [, , hp0, opp0] = k ? rounds[k - 1] : [0, 0, null, null];
+    if ((hp !== null && hp0 !== null && hp < hp0 && m >= t) || (opp !== null && opp0 !== null && opp < opp0 && t >= m)) return no(`round ${k + 1}: the HP and the scores disagree`);
+  }
+  const [m, t, hp, opp] = rounds[rounds.length - 1];
+  if ((hp !== null && num(mine.health) !== null && hp !== mine.health) || (opp !== null && num(theirs.health) !== null && opp !== theirs.health)) return no('the last round doesn’t end on the final HP');
+  const w = game.result && game.result.winningTeamId;
+  if (w && (mine.health === 0 || theirs.health === 0) && (w === mine.id ? m <= t : m >= t)) return no('the last round doesn’t fit the winner');
+  return { rounds, reason: null };
+}
+// when the first round started, by the game's own clock
+function startedAt(game) {
+  const t = Date.parse((((game && game.rounds) || [])[0] || {}).startTime);
+  return t > Date.UTC(2013, 0) && t < Date.now() + 86400000 ? new Date(t) : null;
+}
 export const isFinished = (game) => !!game && String(game.status).toLowerCase() === 'finished';
 
 function parseGame(game, me, teamUrl) {
@@ -137,6 +176,13 @@ export function verify(apiData, pageData, team) {
 // Did the page and the game data contradict each other? Then neither can be trusted alone later.
 export const isConflict = (reason) => /differs|says (win|loss)/.test(reason);
 
+// The names of the fields a round is made of, and what stopped it from being read.
+function roundShape(data, me) {
+  const keys = (x) => (x && typeof x === 'object' ? Object.keys(x).slice(0, 40) : null), team = (data.teams || [])[0] || {}, player = (team.players || [])[0] || {};
+  const { rounds, reason } = parseRounds(data, me);
+  return { read: rounds ? rounds.length : reason, team: keys(team), result: keys((team.roundResults || [])[0]), round: keys((data.rounds || [])[0]), guess: keys((player.guesses || [])[0]) };
+}
+
 // What was read, for a bug report. No player names, ids or places: only what the checks looked at.
 export function describe({ team, text, data, me }) {
   const api = data ? parseGame(data, me, team) : null;
@@ -146,6 +192,7 @@ export function describe({ team, text, data, me }) {
   return {
     page: text ? { length: text.length, lines: lines.slice(0, 12), read: parsePage(text) } : 'not read',
     data: data ? { status: data.status, read: api, isRated: o.isRated, mode: o.competitiveGameMode || o.gameMode, movement: o.movementOptions, foundYou: !!mine, progress: mine && mine.progressChange ? Object.keys(mine.progressChange) : null } : 'not read',
+    rounds: data ? roundShape(data, me) : 'not read',
     signedIn: !!me,
   };
 }
@@ -160,8 +207,9 @@ export function readResult({ id, team, text, data, me, at }) {
   const format = isTeam ? 'team' : 'duels';
   const v = verify(api, page, isTeam);
   if (!v.ok) return { status: 'failed', reason: v.reason, format };
-  const when = (page && page.when) || new Date(at);
+  const when = (page && page.when) || startedAt(data) || (at ? new Date(at) : null);
+  if (!when) return { status: 'failed', reason: 'date not found', format };
   const date = localDate(when), time = localTime(when);
-  const res = cleanGame({ id, format, date, time, t: sortKey(date, time), ...v.rec, src: 'live' });
+  const res = cleanGame({ id, format, date, time, t: sortKey(date, time), ...v.rec, r: api ? parseRounds(data, me).rounds : null, src: 'live' });
   return res.ok ? { status: 'game', game: res.game } : { status: 'failed', reason: res.error, format };
 }

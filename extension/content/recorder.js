@@ -131,6 +131,13 @@
     setTimeout(() => box.remove(), ok ? 5000 : 9500);
   }
 
+  // The background worker asks for a finished game this way when it can't read GeoGuessr by itself.
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg.type !== 'read' || !/^https:\/\/(www|game-server)\.geoguessr\.com\/api\//.test(msg.url)) return false;
+    fetch(msg.url, { credentials: 'include', signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : null)).then((data) => reply({ data }), () => reply({ data: null }));
+    return true;
+  });
+
   const timer = setInterval(async () => {
     if (!alive()) { clearInterval(timer); return; }                // the extension was updated: its new copy takes over
     if (busy) return;
