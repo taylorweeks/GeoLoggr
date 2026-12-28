@@ -4,25 +4,29 @@
 // player pays more, losing to a weaker one costs more), so "worse on Tuesdays" can't just mean "tougher
 // opponents on Tuesdays".
 //
+// It is also corrected for how strong you were at the time. In a slump the rating runs behind your level and every
+// game costs a little extra, so whatever you happened to do more of then would look bad through no fault of its own.
+//
 // Two safeguards against mistaking luck for a pattern:
 //   - games in one session aren't independent, so uncertainty is measured across sessions as well as games
 //   - many groups are compared at once, so results are held to a false-discovery rate, not a bare p < 0.05
 import { tTestP, zTestP, tCrit, falseDiscovery, clusteredRegression } from './math.js';
 import { MODES } from './games.js';
 import { summary } from './derive.js';
+import { steady } from './insight.js';
 
 // ---------------------------------------------------------------- comparisons
 // Is a group's average different from the others' (or, with no others, from zero)?
 // The standard error is the larger of the plain one and the one that treats each session as a single unit;
 // degrees of freedom come from the number of sessions. Both choices err towards "could be luck".
-function compare(D, a, b) {
+function compare(D, a, b, value = D.change) {
   const sum = new Float64Array(D.sessions), seen = new Uint8Array(D.sessions);   // per session; seen: 1 = in a, 2 = in b
   const part = (ix, sign, mark) => {
     let total = 0, squares = 0, sessions = 0;
-    for (const i of ix) total += D.change[i];
+    for (const i of ix) total += value[i];
     const m = total / ix.length;
     for (const i of ix) {
-      const e = D.change[i] - m, s = D.session[i];
+      const e = value[i] - m, s = D.session[i];
       squares += e * e; sum[s] += sign * e / ix.length;
       if (!(seen[s] & mark)) { seen[s] |= mark; sessions++; }
     }
@@ -115,7 +119,7 @@ function groupRows(D, universe, rows, minGames) {
     const inside = [], outside = [];
     for (const i of universe) (r.test(i) ? inside : outside).push(i);
     const enough = inside.length >= minGames && outside.length >= minGames;
-    const c = enough ? compare(D, inside, outside) : null;
+    const c = enough ? compare(D, inside, outside, steady(D)) : null;
     return { ...r, ...summary(D, inside), diff: null, p: null, lo: null, hi: null, se: null, ...(c || {}) };
   }).filter((r) => r.n > 0);
 }
@@ -151,7 +155,7 @@ export function maps(D, ix, settings) {
     let c = null;
     if (inside.length >= settings.minGames && known.length - inside.length >= settings.minGames) {
       const set = new Set(inside);
-      c = compare(D, inside, known.filter((i) => !set.has(i)));
+      c = compare(D, inside, known.filter((i) => !set.has(i)), steady(D));
     }
     const modes = {};
     for (const m of MODES) { const s = summary(D, inside.filter((i) => D.games[i].mode === m)); if (s.n) modes[m] = s; }
@@ -212,7 +216,7 @@ export function combined(D, ix, settings) {
     return { ...f, col, n };
   }).filter((f) => f.n >= settings.minGames && ix.length - f.n >= settings.minGames || (f.scale && f.n >= settings.minGames));
   const nuisance = [Float64Array.from(ix, () => 1), Float64Array.from(ix, (i) => +!timed(i)), Float64Array.from(ix, (i) => +!D.mapNo[i])];
-  const fit = clusteredRegression([...nuisance, ...usable.map((f) => f.col)], Float64Array.from(ix, (i) => D.change[i]), Int32Array.from(ix, (i) => D.session[i]));
+  const fit = clusteredRegression([...nuisance, ...usable.map((f) => f.col)], Float64Array.from(ix, (i) => steady(D)[i]), Int32Array.from(ix, (i) => D.session[i]));
   if (fit.df < 20) return { needSessions: 21, sessions: fit.df + 1, n: ix.length };
   const rows = usable.map((f, k) => {
     const c = fit.coef[nuisance.length + k];

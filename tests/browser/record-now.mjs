@@ -3,7 +3,9 @@ import { run, step, add, state } from './setup.js';
 
 await run(async ({ ctx, dash, games, open, shot }) => {
   const geo = await ctx.newPage(), G = 'aaaaaaaa-0000-4000-8000-00000000000', day = new Date(Date.now() - 86400000);
+  // clears the list first: a row left from the last game can have the same words, and would be the one clicked
   const refuse = async (id, reason = 'Moving games are not tracked') => {
+    await dash.evaluate(() => chrome.storage.local.set({ skipped: [] })); await cleared();
     await dash.evaluate(([x, r, at]) => chrome.storage.local.set({ skipped: [{ id: x, format: 'duels', reason: r, at }] }), [id, reason, day.getTime()]);
     await dash.getByText(reason).waitFor();
   };
@@ -41,7 +43,7 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     await dash.context().grantPermissions(['clipboard-read', 'clipboard-write']); await dash.bringToFront();
     await dash.getByRole('button', { name: 'Copy report' }).click(); await dash.getByText('Report copied').waitFor();
     const report = JSON.parse(await dash.evaluate(() => navigator.clipboard.readText()));
-    assert.equal(report.lastTry.id, G + 1); assert.equal(report.lastTry.summaryPage.result, 'unranked'); assert.ok(report.lastTry.direct);
+    assert.equal(report.lastTry.id, G + 1); assert.deepEqual(report.lastTry.summaryPage.page.lines, [], 'does not read its own note'); assert.equal(report.lastTry.summaryPage.result, 'unranked'); assert.ok(report.lastTry.direct);
     await dash.evaluate(() => chrome.storage.local.set({ settings: { recordDuels: false } }));
     add(G + 2, { change: 4, label: 'Moving', moving: true, rated: false, when: day }); await refuse(G + 2);
     tab = await recordNow(); await tab.locator('.ggsl-note.ok').waitFor(); await tab.close(); await cleared();

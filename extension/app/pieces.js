@@ -57,7 +57,7 @@ export function breakdownCards(app, wanted) {
   const max = scaleOf(list.flatMap((b) => b.rows), 10);
   return { max, cards: list.map((b) => ({ group: b.group, el: breakdownCard(b, max) })) };
 }
-export const HOW_TO_READ = (max) => `Each row is compared with the other games in its table, by ELO per game, which already allows for how strong your opponents were. The bar shows where the true difference probably lies (edge to edge is ${signed(-max, 1)} to ${signed(max, 1)}). If it reaches across the middle line, it could be luck.`;
+export const HOW_TO_READ = (max) => `Each row is compared with the other games in its table, by ELO per game, corrected for how strong your opponents were and how strong you were at the time. The bar shows where the true difference probably lies (edge to edge is ${signed(-max, 1)} to ${signed(max, 1)}). If it reaches across the middle line, it could be luck.`;
 
 // ---------------------------------------------------------------- charts over a player's history
 const gameTip = (D, i) => {

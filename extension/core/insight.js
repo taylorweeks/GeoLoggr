@@ -46,6 +46,24 @@ export function level(D, ix) {
   return { rating, se: s, lo: rating - 1.96 * s, hi: rating + 1.96 * s, n, drift, path, pathSe: se, guessed: ix.filter((i) => Number.isNaN(D.opp[i])).length };
 }
 
+// Each game's ELO change without the part that only came from your rating being above or below your level just then.
+// Uses every game of the type, whatever the filters, and is worked out once for each set of games.
+const steadied = new WeakMap();
+export function steady(D) {
+  if (steadied.has(D)) return steadied.get(D);
+  const out = Float64Array.from(D.change);
+  for (const team of [0, 1]) {
+    const ix = [];
+    for (let i = 0; i < D.n; i++) if (D.team[i] === team) ix.push(i);
+    const lvl = level(D, ix);
+    if (!lvl) continue;
+    const s = summary(D, ix), K = D.k || s.gain + s.loss || 0;
+    ix.forEach((i, k) => { const opp = theirs(D, i); out[i] -= K * (expectedScore(lvl.path[k], opp) - expectedScore(D.before[i], opp)); });
+  }
+  steadied.set(D, out);
+  return out;
+}
+
 // How much stronger or weaker you play in each mode than your overall level at the time.
 export function levelByMode(D, ix, lvl) {
   if (!lvl) return [];
