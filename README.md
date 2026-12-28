@@ -66,6 +66,8 @@ The sun and moon button in the top right switches between light and dark. Settin
 
 - **ELO per game, not win %.** ELO already allows for who you played, so a "bad Tuesday" can't just be
   tougher opponents on Tuesdays.
+- **Corrected for your level at the time.** During a slump everything you do looks bad. Comparisons take out the part
+  that only came from your rating being above or below your true level just then.
 - **The groups are fixed in advance** and the same for everyone. None were picked by looking at results.
 - **Sessions count.** Games in one sitting aren't independent, so uncertainty is measured across
   sessions as well as games.

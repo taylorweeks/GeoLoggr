@@ -63,7 +63,8 @@
   }
 
   async function onSummary(r) {
-    const text = document.body.innerText;
+    const own = document.querySelector('.ggsl-note');              // GeoLoggr's note is on the page, but isn't GeoGuessr's
+    const text = own ? document.body.innerText.replace(own.innerText, '') : document.body.innerText;
     const now = Date.now(), showing = /\d\s*RATING\b/i.test(text);
     if (showing && !resultAt) resultAt = now;
     const settled = showing && (text === lastText || now - resultAt >= SETTLE_MS);
