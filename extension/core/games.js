@@ -2,7 +2,9 @@
 //
 // Game: { id, format: 'duels'|'team', date: 'YYYY-MM-DD', time: 'HH:MM'|null, t, mode, change,
 //         rating (after) | null, opp | null, map | null, rounds | null, hp | null, oppHp | null,
-//         src: 'live'|'import'|'manual', batch | null }
+//         r: rounds | null, src: 'live'|'import'|'manual', batch | null }
+// Rounds: one [your score, their score, your HP after, their HP after, damage multiplier, country] for each round,
+// in order; in team duels a score is the team's best guess. The last four can be null.
 // id is GeoGuessr's own game id, or 'x-…' for games that came without one (old spreadsheets, manual entries).
 // t is the wall-clock time as a sortable number; it doesn't depend on the computer's time zone.
 
@@ -15,9 +17,20 @@ const int = (v, lo, hi) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) && n >= lo && n <= hi ? n : null;
 };
+// All of the rounds or none: a list with a hole in it would quietly skew every average.
+export function cleanRounds(raw) {
+  if (!Array.isArray(raw) || !raw.length || raw.length > 50) return null;
+  const out = raw.map((x) => {
+    if (!Array.isArray(x)) return null;
+    const mine = int(x[0], 0, 5000), theirs = int(x[1], 0, 5000), mult = Number(x[4]);
+    if (mine === null || theirs === null) return null;
+    return [mine, theirs, int(x[2], 0, 20000), int(x[3], 0, 20000), x[4] !== null && mult > 0 && mult <= 100 ? mult : null, /^[a-z]{2}$/.test(x[5]) ? x[5] : null];
+  });
+  return out.includes(null) ? null : out;
+}
 export const pad = (n) => String(n).padStart(2, '0');
 export const newId = () => 'x-' + crypto.randomUUID();
-const hasRealId = (g) => !g.id.startsWith('x-');
+export const hasRealId = (g) => !g.id.startsWith('x-');
 export const linkFor = (g) => (hasRealId(g) ? `https://www.geoguessr.com/${g.format === 'team' ? 'team-duels' : 'duels'}/${g.id}/summary` : null);
 
 export function validDate(s) {
@@ -58,7 +71,7 @@ export function cleanGame(raw) {
   const t = Number.isFinite(raw.t) && raw.t >= day && raw.t < day + 86400000 ? raw.t : sortKey(raw.date, time);
   return { ok: true, game: {
     id, format: raw.format, date: raw.date, time, t, mode: raw.mode, change,
-    rating: int(raw.rating, 1, 5000), opp: int(raw.opp, 1, 5000), map, rounds: int(raw.rounds, 1, 50), hp, oppHp,
+    rating: int(raw.rating, 1, 5000), opp: int(raw.opp, 1, 5000), map, rounds: int(raw.rounds, 1, 50), hp, oppHp, r: cleanRounds(raw.r),
     src: ['live', 'import', 'manual'].includes(raw.src) ? raw.src : 'import',
     batch: typeof raw.batch === 'string' ? raw.batch.slice(0, 64) : null,
   } };
@@ -72,11 +85,11 @@ function conflict(a, b) {
   if (a.rating !== null && b.rating !== null && a.rating !== b.rating) return true;
   return !!(a.map && b.map && a.map.toLowerCase() !== b.map.toLowerCase());
 }
-const OPTIONAL = ['time', 'rating', 'opp', 'map', 'rounds', 'hp', 'oppHp'];
-function fillIn(old, add) {
+const OPTIONAL = ['time', 'rating', 'opp', 'map', 'rounds', 'hp', 'oppHp', 'r'];
+export function fillIn(old, add) {
   const out = { ...old };
   let changed = false;
-  for (const k of OPTIONAL) if (out[k] === null && add[k] !== null) { out[k] = add[k]; changed = true; }
+  for (const k of OPTIONAL) if ((out[k] ?? null) === null && (add[k] ?? null) !== null) { out[k] = add[k]; changed = true; }
   if (!hasRealId(old) && hasRealId(add)) { out.id = add.id; changed = true; }
   if (old.time === null && out.time !== null) out.t = sortKey(out.date, out.time, old.t % 60000);
   return changed ? out : null;

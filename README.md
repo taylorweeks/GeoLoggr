@@ -44,8 +44,15 @@ only team duels.) Games are combined:
 nothing is overwritten, and a game that's already there isn't added twice, even if one copy came from a
 spreadsheet and the other was recorded live.
 
-**Keep a backup.** Removing the extension from Chrome deletes its data. The dashboard reminds you when
-a good number of games aren't backed up.
+**Keep a backup.** Removing the extension from Chrome deletes its data. Turn on **Automatic backup** in Settings to save
+one to `Downloads/GeoLoggr` every week (Chrome asks for permission to save files). Otherwise the dashboard reminds you
+when a good number of games aren't backed up.
+
+## Rounds of past games
+
+New games are saved with their rounds. For games that have a GeoGuessr link, **Rounds → Get the rounds** reads them from
+GeoGuessr while you're signed in. Games from a spreadsheet without links can't get them. To add a single game, paste its
+link under **Games → Add a game**.
 
 ## What's in the dashboard
 
@@ -55,6 +62,7 @@ a good number of games aren't backed up.
 | Progress | Rating against true level, form, net ELO by mode, a day-by-day calendar, months, records, biggest climbs and falls |
 | Sessions | ELO by game of the session, how sessions end, warming up and fading, breaks, slow and fast starts |
 | Breakdowns | Mode, switching modes, time of day, weekday, after a win or loss, all of them together, and how matches end |
+| Rounds | How you do round by round, one disaster or a steady leak, comebacks, what a bad round does to the next, and the same questions as Breakdowns with every round as a result |
 | Strength | Your true level overall and by mode, win chance by opponent, ELO by your own rating |
 | Maps | Every map: win %, ELO a game, best mode, and whether new maps cost you |
 | Outlook | Where your rating may go in the next 100 games, the chance of reaching a target, and whether your streaks mean anything |
@@ -83,6 +91,9 @@ In the tests, 150 simulated players whose results were pure luck got a "Clearly"
   your fully recorded games fit the formula to within rounding.
 - **True level** is treated as something unseen that drifts slowly, with every result a noisy look at it. How fast it
   drifts is learned from your own games.
+- **Rounds** are only kept when the scores, the HP and the winner all agree with each other. They also sharpen the true
+  level, once they clearly follow it and predict results at least as well. In simulations that cuts its error by 10 to 20%
+  while a player's strength is changing.
 - **The forecast** plays your next games out 2,000 times from there. In the tests, its 80% range holds about 80% of
   the time.
 
@@ -115,7 +126,8 @@ reason instead of being recorded wrong.
 ```
 extension/
   core/      no browser UI: games, storage, reading files, reading GeoGuessr, and the statistics
-             (derive: facts about each game · compare: is it real? · insight: estimates and descriptions)
+             (derive: facts about each game · compare: is it real? · insight: estimates and descriptions ·
+             rounds: inside a game)
   app/       the dashboard: one file per page in views/, shared parts in pieces.js, charts.js and ui.js
   popup/     the toolbar popup
   content/   runs on geoguessr.com and notices finished games

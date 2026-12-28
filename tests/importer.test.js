@@ -40,7 +40,7 @@ test('one column per mode, as in the GeoLoggr workbook', () => {
     + '2026-03-01,,14,,Europe,6,2000,0,20:15,https://www.geoguessr.com/team-duels/abcdef12-3456/summary,1100,1014,,,\n2026-03-01,-9,,,,,,,,,,,,,1005\n2026-03-01,1,2,,,,,,,,,,,,\n');
   assert.equal(games.length, 2);
   const { t, ...g } = games[0];
-  assert.deepEqual(g, { id: 'abcdef12-3456', format: 'team', date: '2026-03-01', time: '20:15', mode: 'NMPZ', change: 14, rating: 1014, opp: 1100, map: 'Europe', rounds: 6, hp: 2000, oppHp: 0, src: 'import', batch: null });
+  assert.deepEqual(g, { id: 'abcdef12-3456', format: 'team', date: '2026-03-01', time: '20:15', mode: 'NMPZ', change: 14, rating: 1014, opp: 1100, map: 'Europe', rounds: 6, hp: 2000, oppHp: 0, r: null, src: 'import', batch: null });
   assert.equal(games[1].mode, 'NM');
   assert.equal(games[1].rating, 1005, 'worked-out ELO fills in for a missing rating');
   assert.ok(games[1].t > games[0].t, 'an untimed game stays after the timed one above it');
@@ -114,7 +114,9 @@ test('merging two computers', () => {
 });
 
 test('backups: round trip, and rubbish is refused', () => {
-  const games = [make({ id: 'abcdef12-0001' }), make({})];
+  const games = [make({ id: 'abcdef12-0001', r: [[4000, 3000, 6000, 5000, 1, 'fr'], [2000, 5000, 3000, 5000, 1.5, null]] }), make({})];
+  assert.equal(games[0].r.length, 2); assert.equal(make({ r: [[4000, 3000], [9999, 1]] }).r, null); assert.equal(make({ r: 'x' }).r, null);
+  const older = [{ ...games[0], r: undefined }], fill = planImport(older, [games[0]]); assert.deepEqual(fill.update[0].game.r, games[0].r, 'a backup can add rounds to a game that lacks them');
   const back = readBackup(makeBackup(games, {})).games.map((g) => cleanGame(g).game);
   assert.deepEqual(back, games);
   assert.throws(() => readBackup('{"a":1}'), /isn’t a GeoLoggr backup/);

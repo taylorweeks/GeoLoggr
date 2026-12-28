@@ -15,6 +15,13 @@ export function settings(app) {
       row('A session ends after', 'Minutes without a game', number('sessionGap', 'Minutes', 10, 600)),
       row('Smallest group to judge', 'Groups with fewer games say “Too few games”', number('minGames', 'Games', 10, 200)),
       row('Close match', 'The winner had this much HP or less', number('closeHp', 'HP', 100, 5000))),
+    card('', 'Backups', null, row('Automatic backup', 'Once a week, saves every game to a GeoLoggr folder in your downloads. One file a month, updated each week. Chrome asks for permission to save files.', h('label.switch', null, h('input', { type: 'checkbox', checked: s.autoBackup, 'aria-label': 'Automatic backup', onchange: async (e) => {
+      // asked for here, straight from the click, because Chrome only allows it then
+      const on = e.target.checked && await chrome.permissions.request({ permissions: ['downloads'] });
+      if (e.target.checked && !on) { e.target.checked = false; toast('Chrome didn’t give permission, so automatic backup is still off'); return; }
+      await set({ autoBackup: on });
+      toast(on ? 'Automatic backup is on. The first one is being saved now.' : 'Automatic backup is off');
+    } }))), h('p.foot', null, app.lastBackup ? `Last backup: ${when(app.lastBackup.at)}, ${many(app.lastBackup.games, 'game')}.` : 'No backup yet.')),
     card('', 'Modes', null, row('Moving games', 'Off hides them everywhere: filters, stats, charts and lists. They’re still saved quietly in the background, so your rating stays right and you can bring them back.', toggle('showMoving', 'Show Moving games'))),
     card('', 'Delete everything', null, row('Delete all games', 'Settings stay. This can’t be undone, so save a backup first.', h('button.btn.danger', { disabled: !app.games.length, onclick: async () => {
       if (!(await confirmBox(`Delete all ${many(app.games.length, 'game')}?`, 'This can’t be undone.', 'Delete all games'))) return;

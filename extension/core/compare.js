@@ -19,24 +19,27 @@ import { steady } from './insight.js';
 // Is a group's average different from the others' (or, with no others, from zero)?
 // The standard error is the larger of the plain one and the one that treats each session as a single unit;
 // degrees of freedom come from the number of sessions. Both choices err towards "could be luck".
-function compare(D, a, b, value = D.change) {
-  const sum = new Float64Array(D.sessions), seen = new Uint8Array(D.sessions);   // per session; seen: 1 = in a, 2 = in b
+const compare = (D, a, b, value = D.change) => contrast(a, b, value, D.session, D.sessions);
+
+// a, b: positions in `value`; cluster[position]: which group of related entries it belongs to, out of `clusters`
+export function contrast(a, b, value, cluster, clusters) {
+  const sum = new Float64Array(clusters), seen = new Uint8Array(clusters);   // seen: 1 = in a, 2 = in b
   const part = (ix, sign, mark) => {
-    let total = 0, squares = 0, sessions = 0;
+    let total = 0, squares = 0, groups = 0;
     for (const i of ix) total += value[i];
     const m = total / ix.length;
     for (const i of ix) {
-      const e = value[i] - m, s = D.session[i];
+      const e = value[i] - m, s = cluster[i];
       squares += e * e; sum[s] += sign * e / ix.length;
-      if (!(seen[s] & mark)) { seen[s] |= mark; sessions++; }
+      if (!(seen[s] & mark)) { seen[s] |= mark; groups++; }
     }
-    return { m, sessions, plain: squares / (ix.length - 1) / ix.length };
+    return { m, groups, plain: squares / (ix.length - 1) / ix.length };
   };
   const A = part(a, 1, 1), B = b ? part(b, -1, 2) : null;
   let v = 0, G = 0;
-  for (let s = 0; s < D.sessions; s++) if (seen[s]) { G++; v += sum[s] * sum[s]; }
+  for (let s = 0; s < clusters; s++) if (seen[s]) { G++; v += sum[s] * sum[s]; }
   const se = Math.sqrt(Math.max(v * G / (G - 1), A.plain + (B ? B.plain : 0)));
-  const df = Math.min(A.sessions, B ? B.sessions : Infinity) - 1;
+  const df = Math.min(A.groups, B ? B.groups : Infinity) - 1;
   const diff = A.m - (B ? B.m : 0);
   if (!(se > 0) || df < 4) return null;
   const half = tCrit(df) * se;
@@ -56,7 +59,7 @@ function gamesNeeded(row, total) {
   const z = 3.6;   // about q < 0.05 among many comparisons, with 80% power
   return Math.ceil(total * (z * row.se / Math.abs(row.diff)) ** 2 / 50) * 50;
 }
-function judge(rows, total) {
+export function judge(rows, total) {
   const q = falseDiscovery(rows.map((r) => (r.mirror ? null : r.p)));
   rows.forEach((r, k) => { r.q = q[k]; });
   for (const r of rows) { if (r.mirror) r.q = r.mirror.q; r.verdict = verdict(r); r.needed = gamesNeeded(r, total); }
@@ -66,7 +69,7 @@ function judge(rows, total) {
 // ---------------------------------------------------------------- breakdowns
 // Every group is fixed here in advance and is the same for everyone. None was chosen by looking at results,
 // which is what makes the tests mean anything. `say` and `than` make the sentence "<say>: +2 ELO a game better than <than>".
-function breakdownSpecs(D, settings) {
+export function breakdownSpecs(D, settings) {
   const g = D.games, has = (v) => !Number.isNaN(v);
   const prevLoss = (i) => D.prev[i] >= 0 && !D.win[D.prev[i]];
   const left = (i) => { const x = g[D.prev[i]]; return x.hp === null ? NaN : Math.max(x.hp, x.oppHp); };

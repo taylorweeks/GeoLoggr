@@ -1,6 +1,7 @@
 // The list of games, games that weren't recorded, and the form to add or change one.
 import * as db from '../../core/db.js';
 import { FORMATS, cleanGame, linkFor, newId, sortKey, localDate } from '../../core/games.js';
+import { copyReport } from '../pieces.js';
 import { h, int, many, delta, modeTag, day, when, table, cells, card, toast, live, sortHead } from '../ui.js';
 
 const PAGE = 100;
@@ -43,11 +44,7 @@ function skippedCard(app) {
     h('td', null, when(x.at)), h('td.l', null, FORMATS[x.format] || ''), h('td.l.wrap', null, x.reason), h('td', null, h('span.row', { style: { 'justify-content': 'flex-end' } },
       h('button.btn.small.main', { onclick: (e) => again(e.currentTarget, x) }, 'Record now'), h('button.btn.small', { onclick: () => drop(x.id) }, 'Dismiss')))))),
     h('p.foot', null, '“Record now” reads the game from GeoGuessr again, opening its summary page if it has to. Still stuck? ',
-      h('button.btn.small', { onclick: async () => {
-        const { lastTry = null, lastSeen = null } = await chrome.storage.local.get(['lastTry', 'lastSeen']);
-        const report = { version: chrome.runtime.getManifest().version, browser: navigator.userAgent, notRecorded: app.skipped.slice(-3), lastTry, lastSeen };
-        try { await navigator.clipboard.writeText(JSON.stringify(report, null, 1)); toast('Report copied. It holds game details, but no names.'); } catch (_) { toast('Couldn’t copy. Click the page first, then try again.'); }
-      } }, 'Copy report')));
+copyReport(app)));
 }
 
 // The rating moved between two games with nothing recorded in between, so a game is missing there.
@@ -71,14 +68,33 @@ export function editGame(app, game, gap = null) {
   const pick = (name, label, options) => h('label', null, label, h('select', { name }, options.map(([v, t]) => h('option', { value: v, selected: g[name] === v }, t))));
   const error = h('div.note.bad', { hidden: true, role: 'alert' });
   const form = h('form', { method: 'dialog', onsubmit: save }, h('h2', null, game ? 'Edit game' : 'Add a game'),
-    gap ? h('p.soft', null, `Played between ${day(gap.a.date)} and ${day(gap.b.date)}. Set the mode, and the date if you know it. If more than one game is missing, enter the last one’s own numbers.`) : null, h('div.fields', null,
+    !game && !gap ? linkBox() : null, gap ? h('p.soft', null, `Played between ${day(gap.a.date)} and ${day(gap.b.date)}. Set the mode, and the date if you know it. If more than one game is missing, enter the last one’s own numbers.`) : null, h('div.fields', null,
     pick('format', 'Type', Object.entries(FORMATS)), pick('mode', 'Mode', app.modes.map((m) => [m, m])), input('date', 'Date', 'date', { required: true }), input('time', 'Time', 'time'),
     input('change', 'ELO change (minus for a loss)', 'number', { required: true, min: -100, max: 100 }), input('rating', 'Rating after', 'number', { min: 1, max: 5000 }), input('opp', 'Opponent rating', 'number', { min: 1, max: 5000 }),
-    input('map', 'Map', 'text', { maxlength: 80 }), input('rounds', 'Rounds', 'number', { min: 1, max: 50 }), input('hp', 'Your HP left', 'number', { min: 0 }), input('oppHp', 'Opponent HP left', 'number', { min: 0 })), error,
+    input('map', 'Map', 'text', { maxlength: 80 }), input('rounds', 'Rounds', 'number', { min: 1, max: 50 }), input('hp', 'Your HP left', 'number', { min: 0 }), input('oppHp', 'Opponent HP left', 'number', { min: 0 })), game && game.r ? roundList(game.r) : null, error,
     h('div.row.between', null, h('div', null, game ? h('button.btn.danger', { type: 'button', onclick: remove }, 'Delete game') : null), h('div.row', null, h('button.btn', { type: 'button', onclick: () => box.close() }, 'Cancel'), h('button.btn.main', null, 'Save'))));
   const box = h('dialog', { onclose: () => box.remove() }, form);
   document.body.append(box);
   box.showModal();
+
+  // the quick way: GeoGuessr's own data for the game behind a link
+  function linkBox() {
+    const field = h('input', { type: 'text', placeholder: 'https://www.geoguessr.com/team-duels/…/summary', 'aria-label': 'GeoGuessr link', style: { flex: 1, 'min-width': '220px' }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); fetchIt(); } } });
+    const button = h('button.btn.main', { type: 'button', onclick: fetchIt }, 'Get game');
+    async function fetchIt() {
+      const m = /(team-duels|duels)\/([A-Za-z0-9-]{6,64})/.exec(field.value);
+      error.hidden = !!m;
+      if (!m) { error.textContent = 'Paste the link of a duel or team duel, from the address bar of its summary page.'; return; }
+      button.disabled = true; button.textContent = 'Reading…';
+      const res = await chrome.runtime.sendMessage({ type: 'retry', id: m[2], format: m[1] === 'team-duels' ? 'team' : 'duels' }).catch(() => null);
+      button.disabled = false; button.textContent = 'Get game';
+      if (res && ['recorded', 'have', 'opened'].includes(res.status)) {
+        box.close(); await app.refresh();
+        toast(res.status === 'recorded' ? `Recorded ${res.label}: ${res.detail}` : res.status === 'have' ? 'This game was already saved.' : 'Reading it from its summary page. The result shows there in a few seconds.');
+      } else { error.textContent = `Couldn’t read this game${res && res.reason ? ': ' + res.reason : ''}.`; error.hidden = false; }
+    }
+    return h('div', { style: { margin: '12px 0 4px' } }, h('p.soft', null, 'Paste its GeoGuessr link and everything is filled in for you, or type the details below.'), h('div.row', null, field, button));
+  }
 
   async function save(e) {
     e.preventDefault();
@@ -86,7 +102,7 @@ export function editGame(app, game, gap = null) {
     // with no clock time, a missing game goes right before the game that showed it was missing
     const between = gap && (gap.a.date === gap.b.date ? (gap.a.t + gap.b.t) / 2 : gap.b.t - 1);
     const moved = !game || v.date !== game.date || (v.time || null) !== game.time;
-    const res = cleanGame({ id: game ? game.id : newId(), src: game ? game.src : 'manual', batch: game ? game.batch : null, ...v, t: gap && v.date === gap.b.date && !v.time ? between : moved ? sortKey(v.date, v.time || null, game ? game.t % 60000 : 59000) : game.t });
+    const res = cleanGame({ id: game ? game.id : newId(), src: game ? game.src : 'manual', batch: game ? game.batch : null, r: game ? game.r : null, ...v, t: gap && v.date === gap.b.date && !v.time ? between : moved ? sortKey(v.date, v.time || null, game ? game.t % 60000 : 59000) : game.t });
     if (!res.ok) { error.textContent = `Can’t save: ${res.error}.`; error.hidden = false; return; }
     try { await db.putGame(res.game); } catch (x) { error.textContent = `Can’t save: ${x.message}`; error.hidden = false; return; }
     box.close(); await app.refresh(); toast(game ? 'Game updated' : 'Game added');
@@ -97,3 +113,5 @@ export function editGame(app, game, gap = null) {
     toast('Game deleted', 'Undo', async () => { await db.putGame(game); app.refresh(); });
   }
 }
+
+const roundList = (rounds) => h('details', null, h('summary', null, `Round by round (${rounds.length})`), table([h('th.l', null, 'Round'), 'You', 'Opponent', 'Margin', 'HP after'], rounds.map(([mine, theirs, hp, opp], k) => h('tr', null, cells(String(k + 1), int(mine), int(theirs), delta(mine - theirs), hp === null || opp === null ? '–' : `${int(hp)} – ${int(opp)}`)))));

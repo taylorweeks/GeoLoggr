@@ -7,6 +7,7 @@ import { overview } from './views/overview.js';
 import { progress } from './views/progress.js';
 import { sessions } from './views/sessions.js';
 import { breakdowns } from './views/breakdowns.js';
+import { rounds } from './views/rounds.js';
 import { strength } from './views/strength.js';
 import { maps } from './views/maps.js';
 import { outlook } from './views/outlook.js';
@@ -16,13 +17,13 @@ import { settings } from './views/settings.js';
 
 const VIEWS = {
   overview: ['Overview', overview], progress: ['Progress', progress], sessions: ['Sessions', sessions], breakdowns: ['Breakdowns', breakdowns],
-  strength: ['Strength', strength], maps: ['Maps', maps], outlook: ['Outlook', outlook], games: ['Games', games],
+  rounds: ['Rounds', rounds], strength: ['Strength', strength], maps: ['Maps', maps], outlook: ['Outlook', outlook], games: ['Games', games],
   data: ['Import & export', data], settings: ['Settings', settings],
 };
 const UNFILTERED = new Set(['data', 'settings']);
 
 export const app = {
-  games: [], batches: [], settings: null, skipped: [], gaps: [], ignoredGaps: [], lastSeen: null, lastBackup: null,
+  games: [], batches: [], settings: null, skipped: [], gaps: [], ignoredGaps: [], lastSeen: null, lastBackup: null, noRounds: [],
   D: null, ix: [],                                     // facts about every game; the games that match the filters
   hidden: new Set(), modes: MODES,                     // modes switched off in Settings; the ones to show
   filter: { format: 'duels', modes: new Set(), period: 'all', from: '', to: '' },
@@ -74,8 +75,8 @@ computerDark.addEventListener('change', () => app.settings && showTheme());
 
 // The small things around the games.
 async function readState() {
-  const { skipped = [], ignoredGaps = [], lastSeen = null, lastBackup = null } = await chrome.storage.local.get(['skipped', 'ignoredGaps', 'lastSeen', 'lastBackup']);
-  Object.assign(app, { skipped, ignoredGaps, lastSeen, lastBackup });
+  const { skipped = [], ignoredGaps = [], lastSeen = null, lastBackup = null, noRounds = [] } = await chrome.storage.local.get(['skipped', 'ignoredGaps', 'lastSeen', 'lastBackup', 'noRounds']);
+  Object.assign(app, { skipped, ignoredGaps, lastSeen, lastBackup, noRounds });
 }
 
 function render() {

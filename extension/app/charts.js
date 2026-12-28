@@ -42,8 +42,8 @@ function mount(height, label, draw) {
   return box;
 }
 
-function yScale(svg, w, height, lo, hi, fmt) {
-  const Y = (v) => height - M.bottom - (height - M.top - M.bottom) * (v - lo) / (hi - lo);
+function yScale(svg, w, height, lo, hi, fmt, bottom = M.bottom) {
+  const Y = (v) => height - bottom - (height - M.top - bottom) * (v - lo) / (hi - lo);
   for (const v of ticks(lo, hi, 5)) {
     svg.append(h('line.grid-line' + (v === 0 ? '.zero' : ''), { x1: M.left, x2: w - M.right, y1: Y(v), y2: Y(v) }),
       h('text', { x: M.left - 8, y: Y(v) + 4, 'text-anchor': 'end' }, fmt(v)));
@@ -119,7 +119,16 @@ function follow(svg, { series, X, Y, x0, x1, w, side, height, tip, onpick }) {
     onclick: () => picked && onpick && onpick(picked) }));
 }
 
-// Columns from zero. groups: [{ label, values: [{ v, color }], lo?, hi?, tip() }]; labels thin out when they would touch.
+// 'Two or three bad rounds' → two lines of about the same length
+function twoLines(label) {
+  const words = label.split(' ');
+  let cut = 1;
+  for (let k = 1; k < words.length; k++) if (Math.max(words.slice(0, k).join(' ').length, words.slice(k).join(' ').length) < Math.max(words.slice(0, cut).join(' ').length, words.slice(cut).join(' ').length)) cut = k;
+  return [words.slice(0, cut).join(' '), words.slice(cut).join(' ')].filter(Boolean);
+}
+
+// Columns from zero. groups: [{ label, values: [{ v, color }], lo?, hi?, tip() }]. A few named groups get all their
+// labels, on two lines if need be; long runs of labels thin out when they would touch.
 export function columnChart({ groups, label, height = 230, yFmt }) {
   return mount(height, label, (svg, w) => {
     const inner = w - M.left - M.right, per = Math.max(...groups.map((g) => g.values.length));
@@ -128,20 +137,21 @@ export function columnChart({ groups, label, height = 230, yFmt }) {
     let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
     const room = (hi - lo || 10) * 0.06;
     if (lo < 0) lo -= room; hi += room;
-    const Y = yScale(svg, w, height, lo, hi, yFmt);
-    const slot = inner / shown.length, bw = Math.min(24, (slot - 4) / per - 2), every = Math.ceil((Math.max(...shown.map((g) => g.label.length)) * 7 + 10) / slot);
+    const slot = inner / shown.length, bw = Math.min(24, (slot - 4) / per - 2), named = shown.length <= 6 && shown.some((g) => g.label.includes(' ') && g.label.length * 7 + 10 > slot);
+    const every = named ? 1 : Math.ceil((Math.max(...shown.map((g) => g.label.length)) * 7 + 10) / slot), bottom = M.bottom + (named ? 15 : 0);
+    const Y = yScale(svg, w, height, lo, hi, yFmt, bottom);
     shown.forEach((g, i) => {
       const left = M.left + slot * i + (slot - per * (bw + 2) + 2) / 2, z = Y(0);
       const show = (e) => { const q = svg.getBoundingClientRect(); showTip(e.clientX || q.left + left + bw, e.clientY || q.top + height / 2, g.tip()); };
       const el = h('g.bar', { tabindex: 0, 'aria-label': `${g.label}: ${g.values.map((x) => yFmt(x.v)).join(', ')}`, onpointermove: show, onpointerleave: hideTip, onfocus: show, onblur: hideTip },
-        h('rect', { x: M.left + slot * i, y: 0, width: slot, height: height - M.bottom, fill: 'transparent' }));
+        h('rect', { x: M.left + slot * i, y: 0, width: slot, height: height - bottom, fill: 'transparent' }));
       g.values.forEach(({ v, color }, k) => {
         const x = left + k * (bw + 2), y = Y(v), r = Math.min(4, Math.abs(y - z), bw / 2), t = v >= 0 ? r : -r;
         if (v) el.append(h('path', { d: `M${x} ${z}V${y + t}Q${x} ${y} ${x + r} ${y}H${x + bw - r}Q${x + bw} ${y} ${x + bw} ${y + t}V${z}Z`, style: { fill: color } }));
       });
       if (g.lo !== undefined) el.append(h('line.whisker', { x1: left + bw / 2, x2: left + bw / 2, y1: Y(g.lo), y2: Y(g.hi) }));
       svg.append(el);
-      if ((shown.length - 1 - i) % every === 0) svg.append(h('text', { x: M.left + slot * (i + 0.5), y: height - 6, 'text-anchor': 'middle' }, g.label));
+      if ((shown.length - 1 - i) % every === 0) (named ? twoLines(g.label) : [g.label]).forEach((line, k) => svg.append(h('text', { x: M.left + slot * (i + 0.5), y: height - bottom + 20 + 15 * k, 'text-anchor': 'middle' }, line)));
     });
   });
 }

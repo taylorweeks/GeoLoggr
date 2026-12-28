@@ -11,39 +11,91 @@ const C = Math.LN10 / ELO_SCALE;
 const DRIFT = [0, 1, 3, 6, 12, 25, 50, 100];                                       // variance added per game, in rating points²
 const theirs = (D, i) => (Number.isNaN(D.opp[i]) ? D.before[i] : D.opp[i]);   // unknown: assume an even match
 
-function follow(D, ix, drift) {
+function follow(D, ix, drift, sharp = null) {
   const n = ix.length, at = new Float64Array(n), spread = new Float64Array(n);
-  let m = D.before[ix[0]], P = 150 ** 2, fit = 0;
+  let m = D.before[ix[0]], P = 150 ** 2, fit = 0, wins = 0;       // fit: how well each game was predicted; wins: just who won
   for (let k = 0; k < n; k++) {
     const i = ix[k], opp = theirs(D, i);
     if (k) P += drift;
     const e = expectedScore(m, opp), sure = 1 / Math.sqrt(1 + 3 * C * C * P / (Math.PI * Math.PI)), seen = expectedScore(m * sure, opp * sure);
-    fit += Math.log(D.win[i] ? seen : 1 - seen);
-    P = 1 / (1 / P + C * C * e * (1 - e));
-    m += P * C * (D.win[i] - e);
+    const called = Math.log(D.win[i] ? seen : 1 - seen);
+    wins += called;
+    const margin = sharp ? sharp.margin[k] : NaN;
+    if (Number.isNaN(margin)) { fit += called; P = 1 / (1 / P + C * C * e * (1 - e)); m += P * C * (D.win[i] - e); }
+    else {
+      const miss = margin - sharp.slope * (m - opp), spreadOut = sharp.noise + sharp.slope * sharp.slope * P;
+      fit -= (Math.log(spreadOut) + miss * miss / spreadOut) / 2;
+      P = 1 / (1 / P + sharp.slope * sharp.slope / sharp.noise);
+      m += P * sharp.slope / sharp.noise * miss;
+    }
     at[k] = m; spread[k] = P;
   }
-  return { at, spread, drift, fit };
+  return { at, spread, drift, fit, wins };
+}
+
+// Round scores say more about a game than who won it: a narrow loss and a rout aren't the same. This works out how much
+// the average margin of a round grows with the difference in level. They are only used if they clearly do follow the
+// level, and tell more about it than the bare result.
+function roundSignal(D, ix, path) {
+  const margin = new Float64Array(ix.length).fill(NaN), x = [], y = [];
+  ix.forEach((i, k) => {
+    const r = D.games[i].r;
+    if (!r || Number.isNaN(D.opp[i])) return;
+    margin[k] = r.reduce((s, q) => s + q[0] - q[1], 0) / r.length;
+    x.push(path[k] - D.opp[i]); y.push(margin[k]);
+  });
+  const n = x.length;
+  if (n < 60) return null;
+  let xx = 0, xy = 0, left = 0;
+  for (let k = 0; k < n; k++) { xx += x[k] * x[k]; xy += x[k] * y[k]; }
+  const slope = xy / xx;
+  for (let k = 0; k < n; k++) left += (y[k] - slope * x[k]) ** 2;
+  const noise = left / (n - 1);
+  if (!(slope / Math.sqrt(noise / xx) > 3) || slope * slope / noise < C * C / 4) return null;
+  return { slope, noise, margin, games: n };
 }
 
 // → { now, se, lo, hi, n, drift, guessed, path: level after each game, looking back over all of them }
 export function level(D, ix) {
   const n = ix.length;
   if (n < 30) return null;
-  let best = null;
-  // a slight preference for moderate drift, which only matters while there are few games
-  DRIFT.forEach((d, k) => { const f = follow(D, ix, d); f.fit -= 0.15 * Math.abs(k - 3); if (!best || f.fit > best.fit) best = f; });
-  const { at, spread, drift } = best;
-  const path = new Float64Array(n), se = new Float64Array(n);
+  const plain = blend(D, ix, null);
+  const sharp = roundSignal(D, ix, plain.path), better = sharp && blend(D, ix, sharp);
+  // kept only if it also predicts who wins at least as well
+  const used = !!better && better.wins >= plain.wins, { path, se, drift } = used ? better : plain;
+  const rating = path[n - 1], s = se[n - 1];
+  return { rating, se: s, lo: rating - 1.96 * s, hi: rating + 1.96 * s, n, drift, path, pathSe: se, guessed: ix.filter((i) => Number.isNaN(D.opp[i])).length, sharpened: used ? sharp.games : 0 };
+}
+
+// Several speeds of drift usually fit about as well as each other. Betting on one would make the range too narrow, so
+// this averages over all of them, each counting by how well it predicted. There is a slight preference for moderate
+// drift, which only matters while there are few games.
+function blend(D, ix, sharp) {
+  const n = ix.length, tries = DRIFT.map((d, k) => { const f = follow(D, ix, d, sharp); f.fit -= 0.15 * Math.abs(k - 3); return f; });
+  const top = Math.max(...tries.map((f) => f.fit)), raw = tries.map((f) => Math.exp(f.fit - top)), total = raw.reduce((a, b) => a + b, 0);
+  const path = new Float64Array(n), square = new Float64Array(n);
+  let drift = 0, wins = 0;
+  tries.forEach((f, t) => {
+    const w = raw[t] / total;
+    drift += w * f.drift; wins += w * f.wins;
+    if (w < 1e-4) return;
+    const b = lookBack(f);
+    for (let k = 0; k < n; k++) { path[k] += w * b.path[k]; square[k] += w * (b.se[k] ** 2 + b.path[k] ** 2); }
+  });
+  return { path, se: path.map((p, k) => Math.sqrt(Math.max(0, square[k] - p * p))), drift, wins };
+}
+
+// Later games say something about earlier ones too, so go back over them once.
+function lookBack({ at, spread, drift }) {
+  const n = at.length, path = new Float64Array(n), se = new Float64Array(n);
   path[n - 1] = at[n - 1]; se[n - 1] = Math.sqrt(spread[n - 1]);
-  for (let k = n - 2, V = spread[n - 1]; k >= 0; k--) {                       // look back: later games say something about earlier ones
+  for (let k = n - 2, V = spread[n - 1]; k >= 0; k--) {
     const g = spread[k] / (spread[k] + drift);
     path[k] = at[k] + g * (path[k + 1] - at[k]);
     V = spread[k] + g * g * (V - spread[k] - drift);
     se[k] = Math.sqrt(V);
   }
-  const rating = path[n - 1], s = se[n - 1];
-  return { rating, se: s, lo: rating - 1.96 * s, hi: rating + 1.96 * s, n, drift, path, pathSe: se, guessed: ix.filter((i) => Number.isNaN(D.opp[i])).length };
+  return { path, se };
 }
 
 // Each game's ELO change without the part that only came from your rating being above or below your level just then.
