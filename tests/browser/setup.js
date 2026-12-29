@@ -41,6 +41,7 @@ async function mock(ctx) {
     const json = (b) => route.fulfill({ json: b, headers: { 'access-control-allow-origin': 'https://www.geoguessr.com', 'access-control-allow-credentials': 'true' } });
     // state.direct: can the background worker read GeoGuessr itself, or only the page?
     if (route.request().serviceWorker() && !state.direct) return route.fulfill({ status: 401, body: '' });
+    if (u.pathname === '/api/v3/profiles') state.profiles = (state.profiles || 0) + 1;
     if (u.pathname === '/api/v3/profiles') return json({ user: { id: 'me' } });
     const api = /^\/api\/duels\/(.+)/.exec(u.pathname);
     if (api) { state.calls = (state.calls || 0) + 1; return state[api[1]] ? json(state[api[1]].data()) : route.fulfill({ status: 404, body: '' }); }

@@ -2,7 +2,7 @@
 import * as db from '../core/db.js';
 import * as S from '../core/stats.js';
 import { FORMATS, MODES } from '../core/games.js';
-import { h, many, card } from './ui.js';
+import { h, many, card, segments } from './ui.js';
 import { overview } from './views/overview.js';
 import { progress } from './views/progress.js';
 import { sessions } from './views/sessions.js';
@@ -23,7 +23,7 @@ const VIEWS = {
 const UNFILTERED = new Set(['data', 'settings']);
 
 export const app = {
-  games: [], batches: [], settings: null, skipped: [], gaps: [], ignoredGaps: [], lastSeen: null, lastBackup: null, noRounds: [],
+  games: [], batches: [], settings: null, skipped: [], gaps: [], allGaps: [], ignoredGaps: [], lastSeen: null, lastBackup: null, noRounds: [],
   D: null, ix: [],                                     // facts about every game; the games that match the filters
   hidden: new Set(), modes: MODES,                     // modes switched off in Settings; the ones to show
   filter: { format: 'duels', modes: new Set(), period: 'all', from: '', to: '' },
@@ -50,20 +50,18 @@ async function refresh() {
   app.filter.modes = new Set([...app.filter.modes].filter((m) => !app.hidden.has(m)));
   showTheme();
   app.D = S.derive(games, settings);
+  app.allGaps = Object.keys(FORMATS).flatMap((f) => S.gaps(app.D, f));
   applyFilter();
   render();
 }
 // Follows the computer until the button is used. Choosing what the computer uses anyway goes back to following it.
 const computerDark = matchMedia('(prefers-color-scheme: dark)');
-const ICONS = {
-  moon: () => h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z' })),
-  sun: () => h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('circle', { cx: 12, cy: 12, r: 4 }), h('path', { d: 'M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' })),
-};
+const MOON = 'M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z', SUN = 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4';
 function showTheme() {
   const { theme } = app.settings, dark = theme === 'auto' ? computerDark.matches : theme === 'dark', button = document.getElementById('theme');
   if (theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
   const next = dark ? 'light' : 'dark';
-  button.replaceChildren(dark ? ICONS.sun() : ICONS.moon());
+  button.replaceChildren(h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: dark ? SUN : MOON })));
   button.title = `Switch to ${next} mode`;
   button.setAttribute('aria-label', button.title);
   button.onclick = async () => {
@@ -80,7 +78,7 @@ async function readState() {
 }
 
 function render() {
-  app.gaps = Object.keys(FORMATS).flatMap((f) => S.gaps(app.D, f)).filter((g) => !app.ignoredGaps.includes(g.key));
+  app.gaps = app.allGaps.filter((g) => !app.ignoredGaps.includes(g.key));
   const [title, draw] = VIEWS[app.view];
   document.title = `${title} · GeoLoggr`;
   document.getElementById('title').textContent = title;
@@ -91,31 +89,27 @@ function render() {
   ]).filter(Boolean));
   nudge();
   filters();
-  const box = document.getElementById('view');
-  if (UNFILTERED.has(app.view) || (app.view === 'games' && (app.games.length || app.skipped.length))) box.replaceChildren(...[draw(app)].flat().filter(Boolean));
-  else if (!app.games.length) box.replaceChildren(welcome());
-  else if (!app.ix.length) box.replaceChildren(h('section.card.empty', null, h('h2', null, `No ${FORMATS[app.filter.format].toLowerCase()} match these filters`), h('p', null, 'Try a longer period or more modes, or switch between Duels and Team Duels at the top.')));
-  else box.replaceChildren(...[draw(app)].flat().filter(Boolean));
+  const always = UNFILTERED.has(app.view) || (app.view === 'games' && (app.games.length || app.skipped.length));
+  document.getElementById('view').replaceChildren(...[always || app.ix.length ? draw(app) : app.games.length ? noMatch() : welcome()].flat().filter(Boolean));
 }
 
-function welcome() {
-  return h('section.card.empty', null, h('h2', null, 'No games yet'),
-    h('p', null, 'Play a ranked duel or team duel and it appears here by itself. If you already have games in a spreadsheet, or on another computer, bring them in now.'),
-    h('div.row', { style: { 'justify-content': 'center' } }, h('a', { href: '#data' }, h('button.btn.main', { tabindex: -1 }, 'Import games'))));
-}
+const noMatch = () => h('section.card.empty', null, h('h2', null, `No ${FORMATS[app.filter.format].toLowerCase()} match these filters`), h('p', null, 'Try a longer period or more modes, or switch between Duels and Team Duels at the top.'));
+const welcome = () => h('section.card.empty', null, h('h2', null, 'No games yet'),
+  h('p', null, 'Play a ranked duel or team duel and it appears here by itself. If you already have games in a spreadsheet, or on another computer, bring them in now.'),
+  h('div.row', { style: { 'justify-content': 'center' } }, h('a', { href: '#data' }, h('button.btn.main', { tabindex: -1 }, 'Import games'))));
 
 function filters() {
   const box = document.getElementById('filters');
   if (UNFILTERED.has(app.view) || !app.games.length) { box.replaceChildren(); return; }
   const f = app.filter;
   const set = (change) => { Object.assign(f, change); remember(); applyFilter(); render(); };
-  const press = (on, props, ...c) => h('button', { type: 'button', 'aria-pressed': String(on), ...props }, ...c);
+  const flip = (m) => { const s = new Set(f.modes); if (!s.delete(m)) s.add(m); set({ modes: s.size === app.modes.length ? new Set() : s }); };
   box.replaceChildren(...[
-    h('div.seg', { role: 'group', 'aria-label': 'Type of game' }, Object.entries(FORMATS).map(([id, name]) => press(f.format === id, { onclick: () => set({ format: id, modes: new Set() }) }, name))),
+    segments('Type of game', Object.entries(FORMATS), f.format, (format) => set({ format, modes: new Set() })),
     h('select', { 'aria-label': 'Period', onchange: (e) => set({ period: e.target.value }) }, Object.entries(PERIODS).map(([id, [name]]) => h('option', { value: id, selected: f.period === id }, name))),
     f.period === 'custom' ? h('span.row', null, h('input', { type: 'date', 'aria-label': 'From', value: f.from, onchange: (e) => set({ from: e.target.value }) }), 'to', h('input', { type: 'date', 'aria-label': 'To', value: f.to, onchange: (e) => set({ to: e.target.value }) })) : null,
-    h('div.seg', { role: 'group', 'aria-label': 'Modes' }, press(!f.modes.size, { onclick: () => set({ modes: new Set() }) }, 'All modes'),
-      app.modes.map((m) => press(f.modes.has(m), { class: 'mode ' + m, onclick: () => { const s = new Set(f.modes); if (!s.delete(m)) s.add(m); set({ modes: s.size === app.modes.length ? new Set() : s }); } }, m))),
+    h('div.seg', { role: 'group', 'aria-label': 'Modes' }, h('button', { type: 'button', 'aria-pressed': String(!f.modes.size), onclick: () => set({ modes: new Set() }) }, 'All modes'),
+      app.modes.map((m) => h('button.mode', { type: 'button', class: m, 'aria-pressed': String(f.modes.has(m)), onclick: () => flip(m) }, m))),
   ].filter(Boolean));
 }
 const remember = () => { const { format, period, from, to } = app.filter; localStorage.setItem('filter', JSON.stringify({ format, period, from, to })); };

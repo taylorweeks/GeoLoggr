@@ -1,6 +1,6 @@
 // Maps: how you do on each, and whether new ones cost you.
-import { h, int, pct, many, delta, modeTag, day, table, cells, card, live, sortHead } from '../ui.js';
-import { breakdownCards, chip, elo, getMaps, range, scaleOf } from '../pieces.js';
+import { h, int, pct, many, delta, modeTag, day, table, judged, left, text, card, live, sortHead } from '../ui.js';
+import { elo, getMaps, chip, range, scaleOf, breakdownCards } from '../pieces.js';
 
 const BY = { label: (r) => r.label.toLowerCase(), n: (r) => r.n, winRate: (r) => r.winRate, perGame: (r) => r.perGame, net: (r) => r.net, last: (r) => r.last };
 export function maps(app) {
@@ -11,8 +11,8 @@ export function maps(app) {
   const list = live((again) => {
     const get = BY[ui.sort.key], q = ui.search.toLowerCase(), head = sortHead(ui, again);
     const rows = m.rows.filter((r) => r.label.toLowerCase().includes(q)).sort((a, b) => (get(a) < get(b) ? -1 : get(a) > get(b) ? 1 : 0) * ui.sort.dir);
-    return [table([head('label', 'Map', '.l'), head('n', 'Games'), head('winRate', 'Win %'), head('perGame', 'ELO / game'), head('net', 'Net ELO'), h('th.range', null, 'Compared with other maps'), h('th.l', null, 'Verdict'), h('th.l', { title: 'Needs 10 games in at least two modes on the map' }, 'Best mode so far'), head('last', 'Last played')],
-      rows.slice(0, 200).map((r) => { const b = best(r); return h('tr', { class: r.verdict === 'few' ? 'few' : null }, cells(r.label, int(r.n), pct(r.winRate), delta(r.perGame, 1), delta(r.net), range(r, max, elo), h('td.l', null, chip(r)), h('td.l', null, b ? modeTag(b) : '–'), day(r.last))); })),
+    return [table([head('label', 'Map', '.l'), head('n', 'Games'), head('winRate', 'Win %'), head('perGame', 'ELO / game'), head('net', 'Net ELO'), h('th.range', null, 'Compared with other maps'), left('Verdict'), h('th.l', { title: 'Needs 10 games in at least two modes on the map' }, 'Best mode so far'), head('last', 'Last played')],
+      rows.slice(0, 200).map((r) => { const b = best(r); return judged(r, r.label, int(r.n), pct(r.winRate), delta(r.perGame, 1), delta(r.net), range(r, max, elo), text(chip(r)), text(b ? modeTag(b) : '–'), day(r.last)); })),
       h('p.foot', null, `Maps with fewer than ${app.settings.minGames} games are listed but not judged.${rows.length > 200 ? ' Showing the first 200.' : ''}${m.n < app.ix.length ? ` ${many(app.ix.length - m.n, 'older game has', 'older games have')} no map saved.` : ''}`)];
   });
   return h('div.grid', null,

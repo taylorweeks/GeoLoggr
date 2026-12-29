@@ -52,15 +52,15 @@ function yScale(svg, w, height, lo, hi, fmt, bottom = M.bottom) {
 }
 const path = (pts, X, Y, get = (p) => p.y) => pts.map((p, i) => (i ? 'L' : 'M') + X(p.x).toFixed(1) + ' ' + Y(get(p)).toFixed(1)).join('');
 
-// series: [{ name, color, points: [{ x, y, lo?, hi? }] sorted by x, area?, band?, bands?, marks?, dash?, quiet? }]
-//   area: wash under the line · band: wash between lo and hi · bands: [[low key, high key], …] several of them
-//   marks: separate dots with lo–hi whiskers instead of a line · dash: dashed reference · quiet: no dot at the end
+// series: [{ color, points: [{ x, y, lo?, hi? }] sorted by x, area?, bands?, marks?, dash? }]
+//   area: wash under the line · bands: washes between two values of a point, [[low key, high key], …]
+//   marks: separate dots with lo–hi whiskers instead of a line · dash: dashed reference
 // xTicks(lo, hi, count) → [{ x, label }] · tip([{ series, point }]) → tooltip content · range: least y range to show
 export function lineChart({ series, label, height = 260, yFmt, xTicks, tip, range = [], onpick }) {
   return mount(height, label, (svg, w) => {
     let x0 = Infinity, x1 = -Infinity, [y0 = Infinity, y1 = -Infinity] = range;
     for (const s of series) {
-      const keys = ['y', ...(s.band || s.marks ? ['lo', 'hi'] : []), ...(s.bands || []).flat()];
+      const keys = ['y', ...(s.marks ? ['lo', 'hi'] : []), ...(s.bands || []).flat()];
       for (const p of s.points) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); for (const k of keys) { y0 = Math.min(y0, p[k]); y1 = Math.max(y1, p[k]); } }
     }
     const room = (y1 - y0 || 10) * 0.06, side = series.some((s) => s.marks) ? 18 : 0;
@@ -69,7 +69,7 @@ export function lineChart({ series, label, height = 260, yFmt, xTicks, tip, rang
     const Y = yScale(svg, w, height, y0, y1, yFmt);
     for (const t of xTicks(x0, x1, Math.max(2, Math.floor(w / 130)))) svg.append(h('text', { x: Math.min(w - M.right - 14, Math.max(M.left + 14, X(t.x))), y: height - 6, 'text-anchor': 'middle' }, t.label));
     for (const s of series) {
-      for (const [a, b] of s.bands || (s.band ? [['lo', 'hi']] : [])) {
+      for (const [a, b] of s.bands || []) {
         const back = s.points.slice().reverse();
         svg.append(h('path', { d: path(s.points, X, Y, (p) => p[b]) + path(back, X, Y, (p) => p[a]).replace('M', 'L') + 'Z', style: { fill: s.color, opacity: '.14' } }));
       }
@@ -80,7 +80,7 @@ export function lineChart({ series, label, height = 260, yFmt, xTicks, tip, rang
       const pts = thin(s.points, X, w), d = path(pts, X, Y);
       if (s.area && pts.length > 1) svg.append(h('path', { d: `${d}L${X(pts[pts.length - 1].x)} ${height - M.bottom}L${X(pts[0].x)} ${height - M.bottom}Z`, style: { fill: s.color, opacity: '.09' } }));
       svg.append(h('path.line' + (s.dash ? '.dash' : ''), { d, style: { stroke: s.color } }));
-      if (!s.quiet && !s.dash) { const p = s.points[s.points.length - 1]; svg.append(h('circle.dot', { cx: X(p.x), cy: Y(p.y), r: 5, style: { fill: s.color } })); }
+      if (!s.dash) { const p = s.points[s.points.length - 1]; svg.append(h('circle.dot', { cx: X(p.x), cy: Y(p.y), r: 5, style: { fill: s.color } })); }
     }
     follow(svg, { series, X, Y, x0, x1, w, side, height, tip, onpick });
   });
@@ -127,13 +127,13 @@ function twoLines(label) {
   return [words.slice(0, cut).join(' '), words.slice(cut).join(' ')].filter(Boolean);
 }
 
-// Columns from zero. groups: [{ label, values: [{ v, color }], lo?, hi?, tip() }]. A few named groups get all their
+// Columns from zero. groups: [{ label, values: [{ v, color }], tip() }]. A few named groups get all their
 // labels, on two lines if need be; long runs of labels thin out when they would touch.
 export function columnChart({ groups, label, height = 230, yFmt }) {
   return mount(height, label, (svg, w) => {
     const inner = w - M.left - M.right, per = Math.max(...groups.map((g) => g.values.length));
     const shown = groups.slice(-Math.max(6, Math.floor(inner / (18 * per))));
-    const all = shown.flatMap((g) => [...g.values.map((x) => x.v), g.lo ?? 0, g.hi ?? 0]);
+    const all = shown.flatMap((g) => g.values.map((x) => x.v));
     let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
     const room = (hi - lo || 10) * 0.06;
     if (lo < 0) lo -= room; hi += room;
@@ -149,7 +149,6 @@ export function columnChart({ groups, label, height = 230, yFmt }) {
         const x = left + k * (bw + 2), y = Y(v), r = Math.min(4, Math.abs(y - z), bw / 2), t = v >= 0 ? r : -r;
         if (v) el.append(h('path', { d: `M${x} ${z}V${y + t}Q${x} ${y} ${x + r} ${y}H${x + bw - r}Q${x + bw} ${y} ${x + bw} ${y + t}V${z}Z`, style: { fill: color } }));
       });
-      if (g.lo !== undefined) el.append(h('line.whisker', { x1: left + bw / 2, x2: left + bw / 2, y1: Y(g.lo), y2: Y(g.hi) }));
       svg.append(el);
       if ((shown.length - 1 - i) % every === 0) (named ? twoLines(g.label) : [g.label]).forEach((line, k) => svg.append(h('text', { x: M.left + slot * (i + 0.5), y: height - bottom + 20 + 15 * k, 'text-anchor': 'middle' }, line)));
     });

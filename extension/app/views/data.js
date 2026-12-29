@@ -3,9 +3,7 @@ import * as db from '../../core/db.js';
 import { FORMATS, byTime, cleanGame, planImport, linkFor, localDate } from '../../core/games.js';
 import { openXlsx, parseDelimited, toCsv, makeBackup, readBackup } from '../../core/files.js';
 import { FIELDS, detect, usable, dateOrder, readRows } from '../../core/importer.js';
-import { h, int, many, signed, delta, modeTag, day, when, table, cells, card, toast, download, live, confirmBox } from '../ui.js';
-
-const left = (t) => h('th.l', null, t);
+import { h, int, signed, many, delta, modeTag, day, when, table, row, left, text, played, segments, card, live, toast, download, confirmBox } from '../ui.js';
 
 // what: 'all', 'duels' or 'team'
 const pick = (app, what) => app.games.filter((g) => what === 'all' || g.format === what).sort(byTime);
@@ -34,13 +32,13 @@ export function data(app) {
       card('', 'Export', null, h('p', null, n ? `${many(n, 'game')} stored in this browser. Removing the extension deletes them, so keep a backup.` : 'Nothing to export yet.'),
         live((again) => {
           const count = (w) => pick(app, w).length, what = app.ui.what || 'all';
-          return [h('div.seg', { role: 'group', 'aria-label': 'What to export' }, [['all', 'Everything'], ...Object.entries(FORMATS)].map(([id, name]) => h('button', { 'aria-pressed': String(what === id), onclick: () => { app.ui.what = id; again(); } }, name))),
+          return [segments('What to export', [['all', 'Everything'], ...Object.entries(FORMATS)], what, (id) => { app.ui.what = id; again(); }),
             h('div.row', { style: { margin: '12px 0' } }, h('button.btn.main', { disabled: !count(what), onclick: () => backup(app, what) }, 'Save a backup'), h('button.btn', { disabled: !count(what), onclick: () => exportCsv(app, what) }, 'Save a spreadsheet')),
             h('p.foot', null, 'A backup can be imported on any computer. A spreadsheet (.csv) opens in Excel or Google Sheets, and can be imported too.', what === 'all' ? '' : ` Only ${FORMATS[what]} will be included.`)];
         }).el,
         h('p.foot', null, last ? `Last full backup: ${when(last.at)}, ${many(last.games, 'game')}.` : 'No full backup yet.')),
       card('', 'Using two computers', null, h('p', null, 'Save a backup on one and import it on the other, in both directions. Games are combined: nothing is overwritten, and a game that’s already there isn’t added twice.'))),
-    app.batches.length ? card('', 'Past imports', null, table([left('When'), left('File'), 'Added', 'Filled in', ''], app.batches.slice().sort((a, b) => b.at - a.at).map((b) => h('tr', null, cells(when(b.at), h('td.l', null, b.name), int(b.added), int(b.updated), h('button.btn.small.danger', { onclick: () => undo(app, b) }, 'Undo')))))) : null);
+    app.batches.length ? card('', 'Past imports', null, table([left('When'), left('File'), 'Added', 'Filled in', ''], app.batches.slice().sort((a, b) => b.at - a.at).map((b) => row(when(b.at), text(b.name), int(b.added), int(b.updated), h('button.btn.small.danger', { onclick: () => undo(app, b) }, 'Undo'))))) : null);
 }
 
 async function undo(app, b) {
@@ -173,8 +171,8 @@ function preview(app, name, games, problems, unit, restart, extra, option) {
   const ends = sorted.length > 7 ? [...sorted.slice(0, 3), null, ...sorted.slice(-3)] : sorted;
   const out = h('div', null, h('div.note', null, h('strong', null, counts.join(' · ') || 'No games found'),
     sorted.length ? h('div.soft', null, `${day(sorted[0].date)} to ${day(sorted[sorted.length - 1].date)}. `, ['duels', 'team'].filter((f) => count[f]).map((f) => `${FORMATS[f]}: ${int(count[f])}, net ${signed(net[f])} ELO`).join('. ') + '.') : null),
-    sorted.length ? table([left('Date'), left('Type'), left('Mode'), 'ELO', 'Rating', left('Map')], ends.map((g) => (g ? h('tr', null, cells(h('td', null, day(g.date), g.time ? h('small', null, g.time) : null), h('td.l', null, FORMATS[g.format]), h('td.l', null, modeTag(g.mode)), delta(g.change), int(g.rating), h('td.l', null, g.map || '–'))) : h('tr', null, h('td.soft', { colspan: 6 }, `… ${int(sorted.length - 6)} more …`))))) : null,
-    problems.length ? h('details', null, h('summary', null, `${many(problems.length, unit.toLowerCase())} that can’t be read, and why`), table([left(unit), left('Why')], problems.slice(0, 200).map((p) => h('tr', null, h('td', null, [p.sheet, p.row].filter(Boolean).join(', ')), h('td.l.wrap', null, p.reason))))) : null,
+    sorted.length ? table([left('Date'), left('Type'), left('Mode'), 'ELO', 'Rating', left('Map')], ends.map((g) => (g ? row(played(g), text(FORMATS[g.format]), text(modeTag(g.mode)), delta(g.change), int(g.rating), text(g.map || '–')) : row(h('td.soft', { colspan: 6 }, `… ${int(sorted.length - 6)} more …`))))) : null,
+    problems.length ? h('details', null, h('summary', null, `${many(problems.length, unit.toLowerCase())} that can’t be read, and why`), table([left(unit), left('Why')], problems.slice(0, 200).map((p) => row([p.sheet, p.row].filter(Boolean).join(', '), h('td.l.wrap', null, p.reason))))) : null,
     option, h('div.row', { style: { 'margin-top': '14px' } }, button, restart ? h('button.btn', { onclick: restart }, 'Cancel') : null));
   return out;
 }

@@ -10,7 +10,7 @@ test('the forecast is honest: its 80% range holds about 80% of the time', () => 
     for (const cut of [160, 260]) {
       if (cut + 50 > ix.length) continue;
       const past = ix.slice(0, cut), f = S.forecast(D, past, D.after[past[cut - 1]], S.level(D, past), { games: 50, runs: 400 }), end = D.after[ix[cut + 49]];
-      total++; if (end >= f.steps[50].lo && end <= f.steps[50].hi) inside++;
+      total++; if (end >= f.at(50).lo && end <= f.at(50).hi) inside++;
     }
   }
   console.log(`# forecast: 80% range held ${inside} of ${total} times`);

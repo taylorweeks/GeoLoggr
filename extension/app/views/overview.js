@@ -1,8 +1,8 @@
 // Overview: where you stand, what stands out, and the latest games.
 import * as S from '../../core/stats.js';
 import { FORMATS } from '../../core/games.js';
-import { h, int, dec, pct, signed, many, delta, modeTag, day, table, cells, card } from '../ui.js';
-import { chip, getBreakdowns, getForecast, getLevel, getMaps, getNow, getSessions, left, ratingChart, sessionTable, tile, xSwitch } from '../pieces.js';
+import { h, int, dec, pct, signed, many, delta, modeTag, day, table, judged, left, text, card } from '../ui.js';
+import { getLevel, getBreakdowns, getMaps, getSessions, getNow, getForecast, chip, xSwitch, ratingChart, tile, sessionTable } from '../pieces.js';
 
 export function overview(app) {
   const { D, ix } = app, now = getNow(app), lvl = getLevel(app);
@@ -40,7 +40,7 @@ function facts(app, now, lvl) {
   const f = getForecast(app), ses = getSessions(app), curve = S.winCurve(app.D, app.ix), out = [];
   const add = (href, title, text) => out.push(h('li', null, h('strong', null, title), ' ', text, ' ', h('a', { href }, 'More')));
   if (lvl) add('#strength', now > lvl.hi ? 'You’re rated above your level.' : now < lvl.lo ? 'You’re rated below your level.' : 'Your rating is about right.', `Your results say ${int(lvl.rating)}, give or take ${int((lvl.hi - lvl.lo) / 2)}.`);
-  if (f) { const at = f.steps[50]; add('#outlook', `Swings of ${int(Math.round((at.hi - at.lo) / 20) * 10)} are normal.`, `50 games from now you’ll probably be between ${int(at.lo)} and ${int(at.hi)}.`); }
+  if (f) { const at = f.at(50); add('#outlook', `Swings of ${int(Math.round((at.hi - at.lo) / 20) * 10)} are normal.`, `50 games from now you’ll probably be between ${int(at.lo)} and ${int(at.hi)}.`); }
   if (ses.real.length >= 15 && (ses.endWin < 0.35 || ses.endWin > 0.65)) add('#sessions', ses.endWin < 0.5 ? 'You stop after a loss.' : 'You stop after a win.', `${pct(ses.endWin < 0.5 ? 1 - ses.endWin : ses.endWin)} of your sessions ended that way.`);
   else if (curve.length > 2) { const top = curve[curve.length - 1]; add('#strength', `Beating someone ${int(top.gap)} stronger`, `works out ${pct(top.rate)} of the time for you.`); }
   return out.length ? h('ul.found', null, out) : h('p.soft', null, 'Fills in after 30 games.');
@@ -50,7 +50,7 @@ const TREND = { clear: { up: '▲ Gaining', down: '▼ Losing' }, hint: { up: '�
 function modeTable(app) {
   const rows = app.memo('byMode', () => S.byMode(app.D, app.ix, app.settings));
   return [table([left('Mode'), 'Games', 'Win %', 'Break-even', 'ELO / game', 'Net ELO', 'Last 30', left('Verdict')],
-    rows.map((r) => h('tr', { class: r.verdict === 'few' ? 'few' : null }, cells(modeTag(r.mode), int(r.n), pct(r.winRate, 1), pct(r.breakEven, 1), delta(r.perGame, 2), delta(r.net), delta(r.recent.net), h('td.l', null, chip(r, TREND)))))),
+    rows.map((r) => judged(r, modeTag(r.mode), int(r.n), pct(r.winRate, 1), pct(r.breakEven, 1), delta(r.perGame, 2), delta(r.net), delta(r.recent.net), text(chip(r, TREND))))),
     h('p.foot', null, 'Break-even is the win rate that keeps your rating flat, given what you usually gain and lose.')];
 }
 

@@ -1,7 +1,7 @@
 // Outlook: what luck alone does to a rating, where yours may go next, and whether your streaks mean anything.
 import * as S from '../../core/stats.js';
-import { h, int, pct, many, table, cells, card } from '../ui.js';
-import { getForecast, getNow, key, left, legend } from '../pieces.js';
+import { h, int, pct, many, table, row, left, card } from '../ui.js';
+import { getNow, getForecast, key, legend } from '../pieces.js';
 import { columnChart, lineChart, ticks } from '../charts.js';
 
 export function outlook(app) {
@@ -9,7 +9,7 @@ export function outlook(app) {
   if (!f) return card('', null, null, h('p.soft', null, 'Needs at least 30 games, with both wins and losses.'));
   return h('div.grid', null,
     card('.c8.fill', 'Your next 100 games', '2,000 simulations of you, playing the kind of opponents you usually get', lineChart({ label: 'Forecast of your rating', height: 320, yFmt: int, xTicks: (lo, hi, n) => ticks(lo, hi, n).map((x) => ({ x, label: x ? `+${x}` : 'Now' })),
-      series: [{ name: 'Middle', color: 'var(--level)', bands: [['lo', 'hi'], ['q1', 'q3']], points: f.steps.filter((s) => s.g % 5 === 0).map((s) => ({ x: s.g, y: s.mid, ...s })) }],
+      series: [{ color: 'var(--level)', bands: [['lo', 'hi'], ['q1', 'q3']], points: f.steps.map((s) => ({ x: s.g, y: s.mid, ...s })) }],
       tip: ([{ point: p }]) => [h('b', null, p.g ? `${int(p.lo)}–${int(p.hi)}` : int(now)), h('div.soft', null, p.g ? `After ${many(p.g, 'game')}, 4 times in 5` : 'Now'), p.g ? h('div.soft', null, `Half the time ${int(p.q1)}–${int(p.q3)}`) : null].filter(Boolean) }),
       legend([['Half of the time in the dark band, 4 times in 5 in the light one', 'var(--level)']]),
       h('p.foot', null, 'It allows for your level drifting as much as it has before. Getting better, or a new partner, can beat it.')),
@@ -26,7 +26,7 @@ function planner(app, f, now) {
     app.ui.target = target;
     const need = s.breakEven + (target - now) / (50 * (s.gain + s.loss)), word = target >= now ? 'reach' : 'drop to';
     const chance = (p) => (p < 0.01 ? 'Under 1%' : p > 0.99 ? 'Over 99%' : pct(p));
-    out.replaceChildren(table([left(`Chance you ${word} ${int(target)}`), ''], [25, 50, 100].map((g) => h('tr', null, cells(`Within ${g} games`, h('strong', null, chance(f.reach(target, g))))))),
+    out.replaceChildren(table([left(`Chance you ${word} ${int(target)}`), ''], [25, 50, 100].map((g) => row(`Within ${g} games`, h('strong', null, chance(f.reach(target, g)))))),
       target > now ? h('p.foot', null, need < 0.95 ? `To get there in 50 games you’d need to win about ${pct(need)} of them. You usually win ${pct(s.winRate)}.` : 'That’s too far for 50 games.') : null);
   }
   draw();

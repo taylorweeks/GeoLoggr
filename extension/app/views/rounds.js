@@ -2,7 +2,7 @@
 import * as S from '../../core/stats.js';
 import { hasRealId } from '../../core/games.js';
 import { h, int, pct, signed, many, card, toast } from '../ui.js';
-import { copyReport, key, legend, scaleOf, tile, verdictTable, wholeTicks } from '../pieces.js';
+import { scaleOf, verdictTable, wholeTicks, key, legend, tile, copyReport } from '../pieces.js';
 import { columnChart, lineChart } from '../charts.js';
 
 const GOOD = 'var(--good-mark)', BAD = 'var(--bad-mark)', points = (v) => signed(v);
@@ -23,7 +23,7 @@ export function rounds(app) {
 function byNumberCard(F) {
   const list = S.byNumber(F);
   return card('.c6.fill', 'Round by round', 'Average margin in each round', list.length > 1 ? [lineChart({ label: 'Average margin by round number', range: [0, 0], yFmt: points, xTicks: wholeTicks,
-    series: [{ name: 'Margin', color: 'var(--chart)', marks: true, points: list.map((r) => ({ x: r.r, y: r.margin, lo: r.lo, hi: r.hi, r })) }],
+    series: [{ color: 'var(--chart)', marks: true, points: list.map((r) => ({ x: r.r, y: r.margin, lo: r.lo, hi: r.hi, r })) }],
     tip: ([{ point: { r } }]) => [h('b', null, points(r.margin)), ' points', h('div.soft', null, `Round ${r.r}: ${many(r.n, 'game')}, ${pct(r.winRate)} won`), h('div.soft', null, `Likely ${points(r.lo)} to ${points(r.hi)}`)] }),
     h('p.foot', null, 'Above zero, you outscore them in that round. The lines show the likely range.')] : h('p.soft', null, 'Needs 10 games.'));
 }

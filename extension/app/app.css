@@ -86,11 +86,9 @@ th[aria-sort="ascending"] button::after { content: " ↑"; } th[aria-sort="desce
 .chart { position: relative; width: 100%; }
 .chart svg { display: block; width: 100%; overflow: visible; }
 .chart text { fill: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
-.chart text.end { fill: var(--ink); font-weight: 600; }
 .chart .grid-line { stroke: var(--rule); stroke-width: 1; } .chart .zero { stroke: var(--axis); }
 .chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .dash { stroke-width: 1.5; stroke-dasharray: 6 4; }
-.chart .whisker { stroke: var(--ink); stroke-width: 1.5; opacity: .6; }
 .chart .cross { stroke: var(--soft); stroke-width: 1; }
 .chart .dot { stroke: var(--card); stroke-width: 2; }
 .chart .bar:hover, .chart .bar:focus { filter: brightness(1.15); outline: none; }

@@ -19,8 +19,9 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     add(G + '02', { rounds: true }); add(G + '03', { change: -9, rounds: true }); add(G + '04', { rounds: false }); add(G + '05', { rounds: true });
     await put([base(G + '02', 14), base(G + '03', -9), base(G + '04', 14), base(G + '05', 14, 9), { ...base('x-00000000', 5), id: undefined }]);
     await open('rounds'); await dash.reload(); await dash.getByText('4 games saved without rounds have a GeoGuessr link').waitFor(); await shot('rounds-get');
-    await dash.getByRole('button', { name: 'Get the rounds' }).click(); await dash.getByText('Rounds added to 2 games. 2 others had none that could be read').waitFor();
+    state.profiles = 0; await dash.getByRole('button', { name: 'Get the rounds' }).click(); await dash.getByText('Rounds added to 2 games. 2 others had none that could be read').waitFor();
     assert.deepEqual([(await get(G + '02')).r.length, (await get(G + '03')).r.length, (await get(G + '04')).r, (await get(G + '05')).r], [6, 6, null, null]);
+    assert.equal(state.profiles, 1, 'asks who you are once, not for every game');
     assert.equal((await get(G + '03')).change, -9); await dash.reload(); await dash.waitForTimeout(300); assert.equal(await dash.getByRole('button', { name: 'Get the rounds' }).count(), 0, 'not asked for again');
   });
   await step('without access it stops, says why, and offers a report', async () => {
