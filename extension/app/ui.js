@@ -20,21 +20,33 @@ export function h(spec, props, ...children) {
 }
 
 const ok = (v) => v !== null && v !== undefined && Number.isFinite(v);
-export const int = (v) => (ok(v) ? Math.round(v).toLocaleString('en-US').replace('-', '−') : '–');
+// formatters are slow to make and quick to use, so each is made once
+const number = new Intl.NumberFormat('en-US'), dates = {};
+const date = (d, style, options) => (dates[style] ||= new Intl.DateTimeFormat([], options)).format(d);
+export const int = (v) => (ok(v) ? number.format(Math.round(v)).replace('-', '−') : '–');
 export const dec = (v, d = 1) => (ok(v) ? v.toFixed(d).replace('-', '−') : '–');
 export const pct = (v, d = 0) => (ok(v) ? (v * 100).toFixed(d) + '%' : '–');
-export const signed = (v, d = 0) => { if (!ok(v)) return '–'; const s = Math.abs(v).toFixed(d); return (Number(s) === 0 ? '' : v > 0 ? '+' : '−') + (d ? s : Number(s).toLocaleString('en-US')); };
+export const signed = (v, d = 0) => { if (!ok(v)) return '–'; const s = Math.abs(v).toFixed(d); return (Number(s) === 0 ? '' : v > 0 ? '+' : '−') + (d ? s : number.format(s)); };
 export const many = (n, one, more = one + 's') => `${int(n)} ${n === 1 ? one : more}`;
 const tone = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
 export const delta = (v, d = 0) => h('span', { class: tone(ok(v) ? Number(v.toFixed(d)) : 0) }, signed(v, d));
 export const modeTag = (m) => h('span.mode', { class: m }, m);
-const parse = (date) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d); };
-export const day = (date) => parse(date).toLocaleDateString([], { day: 'numeric', month: 'short', year: parse(date).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
-export const month = (key, short) => parse(key + '-01').toLocaleDateString([], short ? { month: 'short', year: '2-digit' } : { month: 'long', year: 'numeric' });
-export const when = (ms) => new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const parse = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+const thisYear = String(new Date().getFullYear());
+export const day = (iso) => (iso.startsWith(thisYear) ? date(parse(iso), 'day', { day: 'numeric', month: 'short' }) : date(parse(iso), 'year', { day: 'numeric', month: 'short', year: 'numeric' }));
+export const month = (key, short) => (short ? date(parse(key + '-01'), 'mon', { month: 'short', year: '2-digit' }) : date(parse(key + '-01'), 'month', { month: 'long', year: 'numeric' }));
+export const when = (ms) => date(ms, 'when', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+export const utcDay = (ms, style) => date(ms, 'utc ' + style, { timeZone: 'UTC', ...{ day: { day: 'numeric', month: 'short' }, month: { month: 'short', year: '2-digit' }, name: { month: 'short' } }[style] });
 
 export const table = (heads, rows, props) => h('div.scroll', null, h('table', props, h('thead', null, h('tr', null, heads.map((x) => (x instanceof Node ? x : h('th', null, x))))), h('tbody', null, rows)));
-export const cells = (...list) => list.map((c) => (c instanceof HTMLTableCellElement ? c : h('td', null, c)));
+const cells = (list) => list.map((c) => (c instanceof HTMLTableCellElement ? c : h('td', null, c)));
+export const row = (...list) => h('tr', null, cells(list));
+export const judged = (r, ...list) => h('tr', { class: r.verdict === 'few' ? 'few' : null }, cells(list));   // greyed out when there are too few games
+export const left = (...c) => h('th.l', null, ...c);           // left-aligned: a heading, and a cell
+export const text = (...c) => h('td.l', null, ...c);
+export const played = (g) => h('td', null, day(g.date), g.time ? h('small', null, g.time) : null);
+// a row of buttons of which one is on. options: [[value, label], …]
+export const segments = (label, options, current, pick) => h('div.seg', { role: 'group', 'aria-label': label }, options.map(([v, name]) => h('button', { type: 'button', 'aria-pressed': String(v === current), onclick: () => pick(v) }, name)));
 export const card = (spec, title, note, ...body) => h('section.card' + spec, null, title ? h('header', null, h('h2', null, title), note ? h('p', null, note) : null) : null, body);
 
 const tip = () => document.getElementById('tip');

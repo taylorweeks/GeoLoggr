@@ -11,6 +11,7 @@ export function derive(allGames, { sessionGap = 60 } = {}) {
   const n = games.length;
   const D = {
     n, games,
+    of: [[], []],                                // positions of the duels, and of the team duels
     team: new Uint8Array(n), win: new Uint8Array(n), change: new Float64Array(n), day: new Int32Array(n),
     before: new Float64Array(n), after: new Float64Array(n), known: new Uint8Array(n),   // rating; known = recorded, not worked out
     opp: new Float64Array(n).fill(NaN),          // opponent's rating: recorded, or worked out from the ELO change
@@ -20,8 +21,7 @@ export function derive(allGames, { sessionGap = 60 } = {}) {
     prev: new Int32Array(n).fill(-1),            // previous game in the same session
     daysOff: new Float64Array(n).fill(NaN),      // days without playing before this session
     hour: new Int8Array(n).fill(-1), weekday: new Int8Array(n), mapNo: new Int32Array(n),
-    before1: new Int32Array(n).fill(-1),         // the game before this one of the same type, in any session
-    decay: new Float64Array(n).fill(NaN), gapDays: new Float64Array(n).fill(NaN),
+    decay: new Float64Array(n).fill(NaN), gapDays: new Float64Array(n).fill(NaN),   // since the last game of the same type: rating lost, days
     sessions: 0, start: null,                    // how many sessions; wins in the first three games of each
   };
   games.forEach((g, i) => {
@@ -30,8 +30,9 @@ export function derive(allGames, { sessionGap = 60 } = {}) {
     D.day[i] = Math.floor(g.t / DAY);
     D.weekday[i] = (D.day[i] + 3) % 7;           // 0 = Monday
     if (g.time) D.hour[i] = +g.time.slice(0, 2);
+    D.of[D.team[i]].push(i);
   });
-  ratings(D, 0); ratings(D, 1);
+  for (const ix of D.of) ratings(D, ix);
 
   // sessions run across both formats: an hour of team duels before a duel is still an hour of play
   const first = [];                              // first game of each session
@@ -53,7 +54,6 @@ export function derive(allGames, { sessionGap = 60 } = {}) {
     const s = games[first[D.session[i]]];
     if (g.time && s.time) D.sessionMin[i] = (g.t - s.t) / 60000;
     if (same >= 0) {
-      D.before1[i] = same;
       D.gapDays[i] = D.day[i] - D.day[same];
       if (D.known[i] && D.known[same]) D.decay[i] = D.after[same] - D.before[i];
     }
@@ -72,20 +72,18 @@ export function derive(allGames, { sessionGap = 60 } = {}) {
 // alone tells how strong the opponent was, even in games where that was never recorded. This is only used when the
 // games that do have an opponent rating fit the formula to within rounding.
 function opponentRatings(D) {
-  let n = 0, paid = 0, share = 0;
-  const known = [];
+  const share = (i) => (D.win[i] ? 1 - D.exp[i] : D.exp[i]), check = [];
+  let paid = 0, shares = 0, miss = 0;
   for (let i = 0; i < D.n; i++) {
     if (D.games[i].opp === null) continue;
     D.opp[i] = D.games[i].opp;
     D.exp[i] = expectedScore(D.before[i], D.opp[i]);
-    if (!D.known[i]) continue;
-    known.push(i); n++; paid += Math.abs(D.change[i]); share += D.win[i] ? 1 - D.exp[i] : D.exp[i];
+    if (D.known[i]) { check.push(i); paid += Math.abs(D.change[i]); shares += share(i); }
   }
-  if (n < 10) return;
-  const K = Math.round(paid / share);
-  let miss = 0;
-  for (const i of known) miss += (Math.abs(D.change[i]) - K * (D.win[i] ? 1 - D.exp[i] : D.exp[i])) ** 2;
-  if (Math.sqrt(miss / n) > 0.75) return;
+  if (check.length < 10) return;
+  const K = Math.round(paid / shares);
+  for (const i of check) miss += (Math.abs(D.change[i]) - K * share(i)) ** 2;
+  if (Math.sqrt(miss / check.length) > 0.75) return;
   D.k = K;
   for (let i = 0; i < D.n; i++) {
     if (D.games[i].opp !== null) continue;
@@ -96,13 +94,10 @@ function opponentRatings(D) {
 }
 
 // Recorded ratings are used as they are; gaps are filled from the ELO changes on either side.
-function ratings(D, f) {
-  const ix = [];
-  for (let i = 0; i < D.n; i++) if (D.team[i] === f) ix.push(i);
+function ratings(D, ix) {
   const k = ix.findIndex((i) => D.games[i].rating !== null);
-  let r;
-  if (k < 0) r = 1000;
-  else { r = D.games[ix[k]].rating; for (let j = k; j >= 0; j--) r -= D.change[ix[j]]; }
+  let r = 1000;
+  if (k >= 0) { r = D.games[ix[k]].rating; for (let j = k; j >= 0; j--) r -= D.change[ix[j]]; }
   for (const i of ix) {
     const g = D.games[i];
     if (g.rating !== null) { D.known[i] = 1; D.after[i] = g.rating; D.before[i] = g.rating - g.change; }
@@ -115,29 +110,25 @@ export const mean = (a) => { let s = 0; for (const v of a) s += v; return a.leng
 
 // ---------------------------------------------------------------- filters
 // filter: { format, modes: Set|null, hide: Set|null, from, to (YYYY-MM-DD|null), days, last }
-export function select(D, filter, today = Date.now()) {
-  const f = filter.format === 'team' ? 1 : 0;
-  const d = new Date(today);
-  const now = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY;
-  const from = filter.days ? now - filter.days + 1 : filter.from ? Date.parse(filter.from) / DAY : -Infinity;
-  const to = filter.to ? Date.parse(filter.to) / DAY : Infinity;
-  let out = [];
-  for (let i = 0; i < D.n; i++) {
-    if (D.team[i] !== f || D.day[i] < from || D.day[i] > to) continue;
-    if (filter.hide && filter.hide.has(D.games[i].mode)) continue;
-    if (filter.modes && filter.modes.size && !filter.modes.has(D.games[i].mode)) continue;
-    out.push(i);
-  }
-  if (filter.last) out = out.slice(-filter.last);
-  return out;
+export function select(D, { format, modes, hide, from, to, days, last }, today = new Date()) {
+  const every = D.of[format === 'team' ? 1 : 0], day = (date) => Date.parse(date) / DAY;
+  const lo = days ? Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / DAY - days + 1 : from ? day(from) : -Infinity, hi = to ? day(to) : Infinity;
+  const anyDay = lo === -Infinity && hi === Infinity, anyMode = !(modes && modes.size) && !(hide && hide.size);
+  // with no filter this is the shared list itself, so whatever was worked out for it before is found again
+  const out = anyDay && anyMode ? every : every.filter((i) => {
+    const { mode } = D.games[i];
+    return D.day[i] >= lo && D.day[i] <= hi && !(hide && hide.has(mode)) && !(modes && modes.size && !modes.has(mode));
+  });
+  return last && last < out.length ? out.slice(-last) : out;
 }
 
 // Your rating after the last of these games. If games of a hidden mode came straight after it, they still moved the
 // rating, so it is counted after them.
 export function ratingNow(D, ix, hide) {
-  let i = ix[ix.length - 1], r = D.after[i];
-  if (hide && hide.size) for (let j = i + 1; j < D.n; j++) { if (D.team[j] !== D.team[i]) continue; if (!hide.has(D.games[j].mode)) break; r = D.after[j]; }
-  return r;
+  let i = ix[ix.length - 1];
+  const every = D.of[D.team[i]];
+  if (hide && hide.size) for (let k = every.indexOf(i) + 1; k < every.length && hide.has(D.games[every[k]].mode); k++) i = every[k];
+  return D.after[i];
 }
 
 // ---------------------------------------------------------------- summaries
@@ -158,28 +149,19 @@ export function streaks(D, ix) {
   return { current: run, bestW, bestL };
 }
 
-export function sessionList(D, ix) {
+// Neighbouring games with the same key, summed up: → [{ key, ix, …summary }]
+function group(D, ix, keyOf) {
   const out = [];
   for (const i of ix) {
-    let s = out[out.length - 1];
-    if (!s || s.id !== D.session[i]) out.push(s = { id: D.session[i], date: D.games[i].date, time: D.games[i].time, ix: [] });
-    s.ix.push(i);
+    const key = keyOf(i);
+    if (!out.length || out[out.length - 1].key !== key) out.push({ key, ix: [] });
+    out[out.length - 1].ix.push(i);
   }
-  for (const s of out) Object.assign(s, summary(D, s.ix));
-  return out;
+  return out.map((g) => ({ ...g, ...summary(D, g.ix) }));
 }
-
-export function months(D, ix) {
-  const out = [];
-  for (const i of ix) {
-    const key = D.games[i].date.slice(0, 7);
-    let m = out[out.length - 1];
-    if (!m || m.key !== key) out.push(m = { key, ix: [] });
-    m.ix.push(i);
-  }
-  for (const m of out) { Object.assign(m, summary(D, m.ix)); m.end = D.after[m.ix[m.ix.length - 1]]; }
-  return out;
-}
+export const sessionList = (D, ix) => group(D, ix, (i) => D.session[i]).map((s) => ({ ...s, date: D.games[s.ix[0]].date, time: D.games[s.ix[0]].time }));
+export const months = (D, ix) => group(D, ix, (i) => D.games[i].date.slice(0, 7)).map((m) => ({ ...m, end: D.after[m.ix[m.ix.length - 1]] }));
+export const days = (D, ix) => new Map(group(D, ix, (i) => D.games[i].date).map((d) => [d.key, d]));
 
 // average ELO per game over a sliding window
 export function rolling(D, ix, window) {

@@ -57,6 +57,14 @@ test('sessions: by clock time, across formats and midnight; by date when there a
   assert.equal(D.weekday[0], 3, '1 January 2026 is a Thursday');
 });
 
+test('every timed game belongs to exactly one part of its session', () => {
+  // the third game is 5 ms short of 30 minutes in, because games keep their order within a minute
+  const D = S.derive([['20:00', 5], ['20:10', 0], ['20:30', 0], ['21:00', 0]].map(([time, ms]) => { const g = game({ date: '2026-01-01', time }); return { ...g, t: g.t + ms }; })), ix = all(D);
+  assert.ok(D.sessionMin[2] < 30 && D.sessionMin[2] > 29.99);
+  assert.deepEqual(S.breakdowns(D, ix, settings).find((b) => b.id === 'minutes').rows.map((r) => r.n), [3, 1]);
+  assert.equal(S.select(D, { format: 'duels' }), S.select(D, { format: 'duels', modes: new Set(), hide: new Set() }), 'no filter gives the same list, so its level is only worked out once');
+});
+
 test('summary, streaks and break-even', () => {
   const D = S.derive([12, 12, -8, -8, -8, 12].map((change, k) => game({ date: `2026-01-0${k + 1}`, change })));
   const s = S.summary(D, all(D));

@@ -33,22 +33,28 @@ async function write(stores, fn) {
     tx.onerror = tx.onabort = () => reject(tx.error || new Error('Could not save'));
     Promise.resolve(fn(tx)).then((v) => { value = v; }, (e) => { try { tx.abort(); } catch (_) { /* already over */ } reject(e); });
   });
-  announce();
+  channel?.postMessage('games');
   return out;
 }
 
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('geologgr');
-const announce = () => channel && channel.postMessage('games');
-export const onChange = (fn) => channel && channel.addEventListener('message', fn);
+export const onChange = (fn) => channel?.addEventListener('message', fn);
 
-export async function allGames() { return result((await open()).transaction('games').objectStore('games').getAll()); }
-export async function getGame(id) { return result((await open()).transaction('games').objectStore('games').get(id)); }
-export async function allBatches() { return result((await open()).transaction('batches').objectStore('batches').getAll()); }
+const read = async (store) => (await open()).transaction(store).objectStore(store);
+export const allGames = async () => result((await read('games')).getAll());
+export const getGame = async (id) => result((await read('games')).get(id));
+export const allBatches = async () => result((await read('batches')).getAll());
 
-export const putGame = (game, oldId = null) => write(['games'], (tx) => {
+// oldId: the game it takes the place of, when that one was saved without GeoGuessr's own id
+export const putGame = (game, oldId = game.id) => write(['games'], (tx) => {
   const s = tx.objectStore('games');
-  if (oldId && oldId !== game.id) s.delete(oldId);
+  if (oldId !== game.id) s.delete(oldId);
   s.put(game);
+});
+// Changes a game as it is at that moment. fn(game) → the new version, or null to leave it alone.
+export const updateGame = (id, fn) => write(['games'], async (tx) => {
+  const s = tx.objectStore('games'), now = await result(s.get(id)), next = now && fn(now);
+  if (next) s.put(next);
 });
 export const deleteGame = (id) => write(['games'], (tx) => { tx.objectStore('games').delete(id); });
 

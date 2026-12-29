@@ -25,13 +25,12 @@
   --chart: light-dark(#0f7d57, #24b07c);   /* the player, in every chart */
   --level: light-dark(#6a4ce2, #9887ef);
   --quiet: light-dark(#a9b3be, #5a697a);
-  font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-/* set on body too: Chrome gives extension pages its own smaller body text */
+/* set here, not on :root: Chrome gives extension pages its own smaller body text */
 body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

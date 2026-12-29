@@ -44,6 +44,11 @@ export function parsePage(text) {
 }
 
 // ---------------------------------------------------------------- GeoGuessr's game data
+// your team, the other one, and you
+function sides({ teams = [] }, me) {
+  const has = (p) => p.playerId === me, mine = me ? teams.find((t) => (t.players || []).some(has)) : null;
+  return { mine, theirs: mine && teams.find((t) => t !== mine), player: mine && mine.players.find(has) };
+}
 // {before, after} from a player's progressChange. Team duels look only in team-duels progress and duels only in
 // duels progress, so one rating is never recorded as the other.
 function findRatingChange(obj, team, depth = 0) {
@@ -60,7 +65,7 @@ function findRatingChange(obj, team, depth = 0) {
 }
 function findMapName(game) {
   const o = game.options || {};
-  for (const v of [o.map && o.map.name, game.map && game.map.name, o.mapName, game.mapName]) if (typeof v === 'string' && v.trim()) return v.trim();
+  for (const v of [o.map?.name, game.map?.name, o.mapName, game.mapName]) if (typeof v === 'string' && v.trim()) return v.trim();
   const walk = (x, depth) => {
     if (!x || typeof x !== 'object' || depth > 4) return null;
     for (const [k, v] of Object.entries(x)) {
@@ -87,22 +92,18 @@ function detectMode(opts) {
 // themselves and with the result before they are believed.
 export function parseRounds(game, me) {
   const no = (reason) => ({ rounds: null, reason });
-  const teams = game.teams || [], mine = teams.find((t) => (t.players || []).some((p) => p.playerId === me)), theirs = teams.find((t) => t !== mine);
+  const { mine, theirs } = sides(game, me);
   if (!mine || !theirs) return no('you were not found in the game');
-  const a = mine.roundResults, b = theirs.roundResults;
-  if (!Array.isArray(a) || !Array.isArray(b) || !a.length || a.length !== b.length) return no('no list of rounds for both sides');
-  const inOrder = (list) => list.slice().sort((x, y) => x.roundNumber - y.roundNumber);
-  const A = inOrder(a), B = inOrder(b);
+  const [A, B] = [mine, theirs].map((t) => (Array.isArray(t.roundResults) ? t.roundResults.slice().sort((x, y) => x.roundNumber - y.roundNumber) : []));
+  if (!A.length || A.length !== B.length) return no('no list of rounds for both sides');
   if (A.some((x, k) => x.roundNumber !== k + 1 || B[k].roundNumber !== k + 1)) return no('round numbers have gaps');
   const score = (t, x) => {
-    if (num(x.score) !== null) return x.score;
-    if (x.bestGuess && num(x.bestGuess.score) !== null) return x.bestGuess.score;
-    const all = (t.players || []).flatMap((p) => p.guesses || []).filter((g) => g.roundNumber === x.roundNumber).map((g) => num(g.score)).filter((v) => v !== null);
-    return all.length ? Math.max(...all) : null;
+    const guesses = () => (t.players || []).flatMap((p) => p.guesses || []).filter((g) => g.roundNumber === x.roundNumber && num(g.score) !== null).map((g) => g.score);
+    return num(x.score) ?? num(x.bestGuess?.score) ?? num(Math.max(...guesses()));
   };
   const info = new Map((game.rounds || []).map((x) => [x.roundNumber, x]));
   const rounds = cleanRounds(A.map((x, k) => {
-    const r = info.get(k + 1) || {}, country = r.panorama && r.panorama.countryCode;
+    const r = info.get(k + 1) || {}, country = r.panorama?.countryCode;
     return [score(mine, x), score(theirs, B[k]), num(x.healthAfter), num(B[k].healthAfter), num(x.multiplier) ?? num(r.damageMultiplier) ?? num(r.multiplier), country ? String(country).toLowerCase() : null];
   }));
   if (!rounds) return no('a round has no score');
@@ -113,34 +114,25 @@ export function parseRounds(game, me) {
   }
   const [m, t, hp, opp] = rounds[rounds.length - 1];
   if ((hp !== null && num(mine.health) !== null && hp !== mine.health) || (opp !== null && num(theirs.health) !== null && opp !== theirs.health)) return no('the last round doesn’t end on the final HP');
-  const w = game.result && game.result.winningTeamId;
+  const w = game.result?.winningTeamId;
   if (w && (mine.health === 0 || theirs.health === 0) && (w === mine.id ? m <= t : m >= t)) return no('the last round doesn’t fit the winner');
   return { rounds, reason: null };
 }
 // when the first round started, by the game's own clock
 function startedAt(game) {
-  const t = Date.parse((((game && game.rounds) || [])[0] || {}).startTime);
+  const t = Date.parse(game?.rounds?.[0]?.startTime);
   return t > Date.UTC(2013, 0) && t < Date.now() + 86400000 ? new Date(t) : null;
 }
-export const isFinished = (game) => !!game && String(game.status).toLowerCase() === 'finished';
+export const isFinished = (game) => String(game?.status).toLowerCase() === 'finished';
 
 function parseGame(game, me, teamUrl) {
-  const teams = game.teams || [];
-  const has = (t) => (t.players || []).some((p) => p.playerId === me);
-  const mine = me ? teams.find(has) : null;
-  const theirs = mine ? teams.find((t) => t !== mine) : null;
-  const team = teamUrl || teams.some((t) => (t.players || []).length > 1);
-  const out = { team, unranked: (game.options || {}).isRated === false, mode: detectMode(game.options || {}), map: findMapName(game),
-                change: null, after: null, won: null, myHP: null, oppHP: null, oppRating: null, rounds: null };
-  const rc = mine ? findRatingChange(mine.players.find((p) => p.playerId === me).progressChange, team) : null;
-  if (rc && rc.after !== rc.before) { out.after = Math.round(rc.after); out.change = out.after - Math.round(rc.before); }
-  const opp = ((theirs && theirs.players) || []).map((p) => { const r = findRatingChange(p.progressChange, team); return r ? r.before : num(p.rating); }).filter((v) => v !== null);
-  if (opp.length) out.oppRating = Math.round(opp.reduce((a, b) => a + b, 0) / opp.length);
-  const w = game.result && game.result.winningTeamId;
-  if (w && mine) out.won = w === mine.id;
-  if (mine && theirs) { out.myHP = num(mine.health); out.oppHP = num(theirs.health); }
-  out.rounds = num(game.currentRoundNumber) || ((mine && mine.roundResults) || []).length || null;
-  return out;
+  const { mine, theirs, player } = sides(game, me), options = game.options || {}, w = game.result?.winningTeamId;
+  const team = teamUrl || (game.teams || []).some((t) => (t.players || []).length > 1);
+  const rc = player && findRatingChange(player.progressChange, team), moved = rc && rc.after !== rc.before, after = moved ? Math.round(rc.after) : null;
+  const opp = (theirs?.players || []).map((p) => findRatingChange(p.progressChange, team)?.before ?? num(p.rating)).filter((v) => v !== null);
+  return { team, unranked: options.isRated === false, mode: detectMode(options), map: findMapName(game), change: moved ? after - Math.round(rc.before) : null, after, won: w && mine ? w === mine.id : null,
+    myHP: theirs ? num(mine.health) : null, oppHP: theirs ? num(theirs.health) : null, oppRating: opp.length ? Math.round(opp.reduce((a, b) => a + b, 0) / opp.length) : null,
+    rounds: num(game.currentRoundNumber) || mine?.roundResults?.length || null };
 }
 
 // ---------------------------------------------------------------- the checks
@@ -178,20 +170,19 @@ export const isConflict = (reason) => /differs|says (win|loss)/.test(reason);
 
 // The names of the fields a round is made of, and what stopped it from being read.
 function roundShape(data, me) {
-  const keys = (x) => (x && typeof x === 'object' ? Object.keys(x).slice(0, 40) : null), team = (data.teams || [])[0] || {}, player = (team.players || [])[0] || {};
+  const keys = (x) => (x && typeof x === 'object' ? Object.keys(x).slice(0, 40) : null), team = data.teams?.[0];
   const { rounds, reason } = parseRounds(data, me);
-  return { read: rounds ? rounds.length : reason, team: keys(team), result: keys((team.roundResults || [])[0]), round: keys((data.rounds || [])[0]), guess: keys((player.guesses || [])[0]) };
+  return { read: rounds ? rounds.length : reason, team: keys(team), result: keys(team?.roundResults?.[0]), round: keys(data.rounds?.[0]), guess: keys(team?.players?.[0]?.guesses?.[0]) };
 }
 
 // What was read, for a bug report. No player names, ids or places: only what the checks looked at.
 export function describe({ team, text, data, me }) {
   const api = data ? parseGame(data, me, team) : null;
   const lines = (text || '').split('\n').map((x) => x.trim()).filter((x) => x.length < 60 && /rating|duels|victory|defeat|moving|nmpz|turbo|\bnm\b/i.test(x));
-  const o = (data && data.options) || {};
-  const mine = api && me ? (data.teams || []).flatMap((t) => t.players || []).find((p) => p.playerId === me) : null;
+  const o = data?.options || {}, player = data && sides(data, me).player;
   return {
     page: text ? { length: text.length, lines: lines.slice(0, 12), read: parsePage(text) } : 'not read',
-    data: data ? { status: data.status, read: api, isRated: o.isRated, mode: o.competitiveGameMode || o.gameMode, movement: o.movementOptions, foundYou: !!mine, progress: mine && mine.progressChange ? Object.keys(mine.progressChange) : null } : 'not read',
+    data: data ? { status: data.status, read: api, isRated: o.isRated, mode: o.competitiveGameMode || o.gameMode, movement: o.movementOptions, foundYou: !!player, progress: player?.progressChange ? Object.keys(player.progressChange) : null } : 'not read',
     rounds: data ? roundShape(data, me) : 'not read',
     signedIn: !!me,
   };
@@ -202,12 +193,12 @@ export function readResult({ id, team, text, data, me, at }) {
   const api = isFinished(data) ? parseGame(data, me, team) : null;
   const page = text ? parsePage(text) : null;
   // a rating that changed proves the game was ranked, whatever the "isRated" flag says
-  if (api && api.unranked && api.change === null && !(page && page.change !== null)) return { status: 'unranked' };
+  if (api?.unranked && api.change === null && (page?.change ?? null) === null) return { status: 'unranked' };
   const isTeam = api ? api.team : team;
   const format = isTeam ? 'team' : 'duels';
   const v = verify(api, page, isTeam);
   if (!v.ok) return { status: 'failed', reason: v.reason, format };
-  const when = (page && page.when) || startedAt(data) || (at ? new Date(at) : null);
+  const when = page?.when || startedAt(data) || (at ? new Date(at) : null);
   if (!when) return { status: 'failed', reason: 'date not found', format };
   const date = localDate(when), time = localTime(when);
   const res = cleanGame({ id, format, date, time, t: sortKey(date, time), ...v.rec, r: api ? parseRounds(data, me).rounds : null, src: 'live' });

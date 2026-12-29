@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run, step, dir, launch, idOf, watchErrors } from './setup.js';
 
-await run(async ({ id, dash, games, open, shot }) => {
+await run(async ({ ctx, id, dash, games, open, shot }) => {
   await step('imports the old ELO spreadsheet, asks what it can’t know, and can undo', async () => {
     await open('data');
     await dash.setInputFiles('#file', fileURLToPath(new URL('../fixtures/old-elo-sheet.xlsx', import.meta.url)));
@@ -27,6 +27,15 @@ await run(async ({ id, dash, games, open, shot }) => {
     await dash.getByLabel('These games are').selectOption('duels'); await dash.getByLabel('Dates like 3/4 mean').selectOption('day');
     await dash.getByRole('button', { name: 'Import 2 games' }).click(); await dash.getByText('2 games imported').waitFor();
     assert.ok((await games()).some((g) => g.date === '2025-04-03'));
+  });
+  await step('what is being typed is left alone, and leaving an import lets the dashboard go on', async () => {
+    const other = await ctx.newPage(); await other.goto(`chrome-extension://${id}/popup/popup.html`); await dash.bringToFront();   // the dashboard hears about changes made elsewhere
+    const put = (game) => other.evaluate(async (x) => (await import('/core/db.js')).putGame({ ...(await import('/core/games.js')).cleanGame({ id: x, format: 'duels', date: '2026-10-01', mode: 'NM', change: 7, map: 'Fresh' }).game }), game);
+    await dash.getByText('Paste cells instead').click(); await dash.locator('#paste').fill('half a table'); await dash.locator('#paste').blur();
+    await dash.evaluate(() => chrome.storage.local.set({ lastSeen: { at: Date.now(), text: 'Watching a game in progress.' }, ignoredGaps: ['a|b'] })); await dash.waitForTimeout(600); assert.equal(await dash.locator('#paste').inputValue(), 'half a table');
+    await dash.locator('#paste').fill('Date\tMode\tChange\n2026-09-01\tNM\t10'); await dash.getByRole('button', { name: 'Read these rows' }).click(); await dash.getByLabel('These games are').waitFor();
+    await open('games'); await put('x-fresh-one'); await dash.getByRole('cell', { name: 'Fresh' }).waitFor();
+    await other.evaluate(async () => (await import('/core/db.js')).deleteGame('x-fresh-one')); await dash.getByRole('cell', { name: 'Fresh' }).waitFor({ state: 'detached' }); await other.close(); await open('data');
   });
   await step('files that are not games are refused politely', async () => {
     const bad = join(dir, 'x.json'); writeFileSync(bad, '{"a":1}');

@@ -1,12 +1,9 @@
 // Pieces used on more than one page.
 import * as S from '../core/stats.js';
-import { h, int, pct, signed, delta, modeTag, day, table, cells, card, toast } from './ui.js';
+import { h, int, pct, signed, delta, modeTag, day, table, row, judged, left, text, played, segments, card, toast, utcDay } from './ui.js';
 import { lineChart, ticks } from './charts.js';
 import { editGame } from './views/games.js';
 
-export const left = (...c) => h('th.l', null, ...c);
-const num = (...c) => h('th.num', null, ...c);
-const middle = (...c) => h('th.range', null, ...c);
 export const elo = (v) => signed(v, 1);
 
 // ---------------------------------------------------------------- results shared between pages, each worked out once
@@ -15,7 +12,7 @@ export const getBreakdowns = (app) => app.memo('breakdowns', () => S.breakdowns(
 export const getMaps = (app) => app.memo('maps', () => S.maps(app.D, app.ix, app.settings));
 export const getSessions = (app) => app.memo('sessions', () => S.sessionReport(app.D, app.ix));
 export const getNow = (app) => S.ratingNow(app.D, app.ix, app.hidden);
-export const getForecast = (app) => app.memo('forecast', () => S.forecast(app.D, app.ix, getNow(app), getLevel(app)));
+export const getForecast = (app, games = 100) => app.memo('forecast' + games, () => S.forecast(app.D, app.ix, getNow(app), getLevel(app), { games }));
 
 // ---------------------------------------------------------------- verdicts and ranges
 const WORDS = { clear: { up: '▲ Clearly better', down: '▼ Clearly worse' }, hint: { up: '△ Maybe better', down: '▽ Maybe worse' } };
@@ -45,17 +42,16 @@ export function scaleOf(rows, cap) {
 // Every "is this group different?" table: label, numbers, range, verdict.
 // columns: [[heading, row → cell], …] between the label and the range
 export function verdictTable({ first, columns, rows, max, fmt = elo, rangeTitle = 'Compared with the rest', words, label = (r) => [r.mode ? modeTag(r.mode) : r.total ? h('strong', null, r.label) : r.label, r.note ? h('small', null, r.note) : null] }) {
-  return table([left(first || ''), ...columns.map(([t]) => num(t)), middle(rangeTitle), h('th.says.l', null, 'Verdict')],
-    rows.map((r) => h('tr', { class: r.verdict === 'few' ? 'few' : null }, h('td', null, label(r)), cells(...columns.map(([, get]) => get(r))), h('td', null, range(r, max, fmt)), h('td.l', null, chip(r, words)))), { class: 'compare' });
+  return table([left(first || ''), ...columns.map(([t]) => h('th.num', null, t)), h('th.range', null, rangeTitle), h('th.says.l', null, 'Verdict')],
+    rows.map((r) => judged(r, label(r), ...columns.map(([, get]) => get(r)), range(r, max, fmt), text(chip(r, words)))), { class: 'compare' });
 }
 const USUAL = [['Games', (r) => int(r.n)], ['Win %', (r) => pct(r.winRate)], ['ELO / game', (r) => delta(r.perGame, 1)]];
-const breakdownCard = (b, max) => card('', b.title, b.ask, verdictTable({ columns: USUAL, rows: b.rows, max }));
 
 // The cards for some of the comparisons, all drawn to one scale. Without a second group there is nothing to compare.
 export function breakdownCards(app, wanted) {
   const list = getBreakdowns(app).filter((b) => b.rows.length > 1 && wanted(b));
   const max = scaleOf(list.flatMap((b) => b.rows), 10);
-  return { max, cards: list.map((b) => ({ group: b.group, el: breakdownCard(b, max) })) };
+  return { max, cards: list.map((b) => ({ group: b.group, el: card('', b.title, b.ask, verdictTable({ columns: USUAL, rows: b.rows, max })) })) };
 }
 export const HOW_TO_READ = (max) => `Each row is compared with the other games in its table, by ELO per game, corrected for how strong your opponents were and how strong you were at the time. The bar shows where the true difference probably lies (edge to edge is ${signed(-max, 1)} to ${signed(max, 1)}). If it reaches across the middle line, it could be luck.`;
 
@@ -68,16 +64,15 @@ export const wholeTicks = (lo, hi, n) => ticks(lo, hi, n).filter((v) => v >= 1 &
 // x axis either by game number or by date
 export function xAxis(app) {
   if (!app.ui.byDate) return { x: (_, k) => k + 1, xTicks: wholeTicks };
-  const label = (x, wide) => new Date(x).toLocaleDateString([], { timeZone: 'UTC', ...(wide ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' }) });
-  return { x: (i) => app.D.games[i].t, xTicks: (lo, hi, n) => Array.from({ length: n }, (_, k) => lo + (hi - lo) * (k + 0.5) / n).map((x) => ({ x, label: label(x, hi - lo > 200 * 86400000) })) };
+  return { x: (i) => app.D.games[i].t, xTicks: (lo, hi, n) => Array.from({ length: n }, (_, k) => lo + (hi - lo) * (k + 0.5) / n).map((x) => ({ x, label: utcDay(x, hi - lo > 200 * 86400000 ? 'month' : 'day') })) };
 }
-export const xSwitch = (app) => h('div.seg', { role: 'group', 'aria-label': 'Chart by' }, [['By game', false], ['By date', true]].map(([t, v]) => h('button', { 'aria-pressed': String(!!app.ui.byDate === v), onclick: () => { app.ui.byDate = v; app.render(); } }, t)));
+export const xSwitch = (app) => segments('Chart by', [[false, 'By game'], [true, 'By date']], !!app.ui.byDate, (v) => { app.ui.byDate = v; app.render(); });
 
 // The rating, and on request the true level behind it.
 export function ratingChart(app, { level = false, height = 280 } = {}) {
   const { D, ix } = app, { x, xTicks } = xAxis(app), lvl = level ? getLevel(app) : null;
-  const series = [{ name: 'Rating', color: 'var(--chart)', area: !lvl, points: ix.map((i, k) => ({ x: x(i, k), y: D.after[i], i })) }];
-  if (lvl) series.push({ name: 'True level', color: 'var(--level)', band: true, points: ix.map((i, k) => ({ x: x(i, k), y: lvl.path[k], lo: lvl.path[k] - 1.96 * lvl.pathSe[k], hi: lvl.path[k] + 1.96 * lvl.pathSe[k] })) });
+  const series = [{ color: 'var(--chart)', area: !lvl, points: ix.map((i, k) => ({ x: x(i, k), y: D.after[i], i })) }];
+  if (lvl) series.push({ color: 'var(--level)', bands: [['lo', 'hi']], points: ix.map((i, k) => ({ x: x(i, k), y: lvl.path[k], lo: lvl.path[k] - 1.96 * lvl.pathSe[k], hi: lvl.path[k] + 1.96 * lvl.pathSe[k] })) });
   return [lineChart({ series, label: `Rating over ${ix.length} games`, height, yFmt: int, xTicks, onpick: (p) => editGame(app, D.games[p.i]),
     tip: ([a, b]) => [...gameTip(D, a.point.i), b ? h('div', null, key('var(--level)'), `Level ${int(b.point.y)} `, h('span.soft', null, `(${int(b.point.lo)}–${int(b.point.hi)})`)) : null].filter(Boolean) }),
     lvl ? legend([['Rating', 'var(--chart)'], ['True level and its likely range', 'var(--level)']]) : null];
@@ -88,9 +83,8 @@ export const tile = (label, value, sub, cls = '') => h('div', null, h('div.label
 
 export function sessionTable(app, list) {
   const { D } = app;
-  return table([left('Session'), 'Games', 'Won', 'Lost', 'Win %', 'ELO', 'Rating after', left('Modes')], list.map((s) => h('tr', null, cells(
-    h('td', null, day(s.date), s.time ? h('small', null, s.time) : null), int(s.n), int(s.w), int(s.l), pct(s.winRate), delta(s.net), int(D.after[s.ix[s.ix.length - 1]]),
-    h('td.l', null, h('span.row', null, [...new Set(s.ix.map((i) => D.games[i].mode))].map(modeTag)))))));
+  return table([left('Session'), 'Games', 'Won', 'Lost', 'Win %', 'ELO', 'Rating after', left('Modes')], list.map((s) => row(played(s), int(s.n), int(s.w), int(s.l), pct(s.winRate), delta(s.net), int(D.after[s.ix[s.ix.length - 1]]),
+    text(h('span.row', null, [...new Set(s.ix.map((i) => D.games[i].mode))].map(modeTag))))));
 }
 
 // What the last attempt to read a game saw, to paste into a problem report.

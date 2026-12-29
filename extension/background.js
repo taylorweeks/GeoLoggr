@@ -1,8 +1,8 @@
 // GeoLoggr — background worker. Sleeps until a GeoGuessr tab reports a finished game, checks it and stores it.
-import { allGames, getGame, putGame, getSettings, hiddenModes } from './core/db.js';
+import { allGames, getGame, putGame, updateGame, getSettings, hiddenModes } from './core/db.js';
 import { makeBackup } from './core/files.js';
 import { describe, isConflict, isFinished, parsePage, parseRounds, readResult } from './core/recorder.js';
-import { FORMATS, byTime, fillIn, localDate } from './core/games.js';
+import { FORMATS, byTime, fillIn, localDate, planImport } from './core/games.js';
 
 const store = chrome.storage.local;
 const FRESH_MIN = 15;                 // a summary this recent counts as just played
@@ -18,17 +18,20 @@ chrome.runtime.onInstalled.addListener(async () => {
     } catch (_) { /* tab not ready; it connects on its next load */ }
   }
 });
-chrome.runtime.onStartup.addListener(() => { badge(); autoBackup().catch(() => {}); });
+chrome.runtime.onStartup.addListener(() => { badge(); autoBackup(); });
 
 const handlers = { details, asked, summary, finish, watch, watching, fetchJSON, retry, open: openDashboard };
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-  const run = Object.hasOwn(handlers, msg.type) ? handlers[msg.type](msg) : Promise.reject(new Error('unknown message'));
-  run.then(reply, (e) => reply({ status: 'error', reason: String((e && e.message) || e) }));
+  if (!Object.hasOwn(handlers, msg.type)) return false;
+  handlers[msg.type](msg).then(reply, (e) => reply({ status: 'error', reason: String(e?.message || e) }));
   return true;
 });
 
 const status = (text) => store.set({ lastSeen: { at: Date.now(), text } });
 const recording = (s, format) => (format === 'team' ? s.recordTeam : s.recordDuels);
+
+// Settles a game: off the lists of games that still need something.
+const drop = (key, id) => change(key, [], (list) => list.filter((x) => (x.id ?? x) !== id));
 
 // Changes to the small lists in chrome.storage happen one at a time, so two tabs can't undo each other's.
 let queue = Promise.resolve();
@@ -40,7 +43,8 @@ function change(key, fallback, fn) {
 
 // A game being played: remembered so that it can still be recorded if the tab leaves before the summary shows.
 async function watch({ id, team }) {
-  await change('watching', {}, (w) => ({ ...Object.fromEntries(Object.entries(w).filter(([, v]) => Date.now() - v.at < 2 * 86400000)), [id]: { team, at: Date.now() } }));
+  const now = Date.now();
+  await change('watching', {}, (w) => ({ ...Object.fromEntries(Object.entries(w).filter(([, v]) => now - v.at < 2 * 86400000)), [id]: { team, at: now } }));
   status('Watching a game in progress.');
   return { status: 'ok' };
 }
@@ -56,16 +60,16 @@ const trace = (id, step, info) => change('lastTry', null, (t) => {
   const base = t && t.id === id ? t : { id };
   return { ...base, version: chrome.runtime.getManifest().version, at: new Date().toISOString(), [step]: info };
 });
-async function already(id) {
-  const g = await getGame(id);
-  await change('skipped', [], (list) => list.filter((x) => x.id !== id));
-  await change('wanted', [], (list) => list.filter((x) => x !== id));
-  return { status: 'have', label: FORMATS[g.format], format: g.format };
+const settle = (id) => Promise.all([forget(id), drop('skipped', id), drop('wanted', id)]);
+async function already({ id, format }) {
+  await settle(id);
+  return { status: 'have', label: FORMATS[format], format };
 }
 
 // Should the summary page that is open now be recorded? → 'fetch' (yes, send the game data too) or why not
 async function summary({ id, team, text }) {
-  if (await getGame(id)) return already(id);
+  const saved = await getGame(id);
+  if (saved) return already(saved);
   if (await isAsked(id)) return { status: 'fetch' };
   if (!recording(await getSettings(), team ? 'team' : 'duels')) return { status: 'off' };
   const { watching: w = {}, skipped = [] } = await store.get(['watching', 'skipped']);
@@ -81,7 +85,8 @@ async function finish(msg) {
   if (inFlight.has(msg.id)) return { status: 'busy' };
   inFlight.add(msg.id);
   try {
-    if (await getGame(msg.id)) return await already(msg.id);
+    const saved = await getGame(msg.id);
+    if (saved) return await already(saved);
     const wanted = await isAsked(msg.id);
     // a game being tried again keeps the time it was first seen, in case the page doesn't give one
     const before = ((await store.get('skipped')).skipped || []).find((x) => x.id === msg.id);
@@ -101,16 +106,17 @@ async function finish(msg) {
       status(`${label} not recorded: ${res.reason}.`);
       return { status: 'failed', label, format, reason: res.reason };
     }
-    return await save(res.game);
+    return await save(res.game, wanted);
   } finally { inFlight.delete(msg.id); }
 }
 
-async function save(game) {
-  await putGame(game);
-  autoBackup().catch(() => {});
-  await forget(game.id);
-  await change('skipped', [], (list) => list.filter((x) => x.id !== game.id));
-  await change('wanted', [], (list) => list.filter((x) => x !== game.id));
+// asked: you asked for this one, so it may already be here without its link, from a spreadsheet or typed in. Then it takes
+// that one's place. A game that was just played is always new.
+async function save(game, asked) {
+  const [same] = asked ? planImport(await allGames(), [game]).update : [];
+  await (same ? putGame(same.game, same.oldId) : putGame(game));
+  autoBackup();
+  await settle(game.id);
   const label = FORMATS[game.format];
   const { mode, change: c, rating, map } = game;
   const detail = [mode, (c > 0 ? '+' : '−') + Math.abs(c), rating ? '→ ' + rating : '', map || ''].filter(Boolean).join(' · ');
@@ -120,6 +126,7 @@ async function save(game) {
 }
 
 // A finished game's data and who you are, without a page: directly, or else through a GeoGuessr tab that is open.
+let me = null, meAt = 0;                                            // asked for once, not for every game of a long list
 async function readGame(id) {
   const read = async (url) => {
     try { return (await fetchJSON({ url })).data; } catch (e) {
@@ -131,8 +138,8 @@ async function readGame(id) {
     }
   };
   const data = await read(`https://game-server.geoguessr.com/api/duels/${encodeURIComponent(id)}`);
-  const profile = await read('https://www.geoguessr.com/api/v3/profiles');
-  return { data, me: (profile && profile.user && profile.user.id) || null };
+  if (!me || Date.now() - meAt > 600000) { me = (await read('https://www.geoguessr.com/api/v3/profiles'))?.user?.id || null; meAt = Date.now(); }
+  return { data, me };
 }
 
 // Adds the rounds to a game that was saved without them. → 'filled' | 'none' (GeoGuessr has no usable rounds) | 'error'
@@ -143,49 +150,52 @@ async function details({ id }) {
   if (!me) throw new Error('you don’t seem to be signed in to GeoGuessr');
   const { rounds, reason } = isFinished(data) ? parseRounds(data, me) : { rounds: null, reason: 'the game isn’t marked as finished' };
   // it has to be the same game that was saved: same number of rounds, same winner
-  const wrong = rounds && ((game.rounds !== null && game.rounds !== rounds.length) || (rounds[rounds.length - 1][0] > rounds[rounds.length - 1][1]) !== game.change > 0);
-  if (!rounds || wrong) {
-    await trace(id, 'rounds', { reason: reason || 'the rounds don’t match the saved game', ...describe({ team: game.format === 'team', text: null, data, me }) });
-    return { status: 'none', reason: reason || 'the rounds don’t match the saved game' };
+  const [mine, theirs] = rounds ? rounds[rounds.length - 1] : [];
+  const fits = (g) => (g.rounds === null || g.rounds === rounds.length) && mine > theirs === g.change > 0;
+  const why = reason || (fits(game) ? null : 'the rounds don’t match the saved game');
+  if (why) {
+    await trace(id, 'rounds', { reason: why, ...describe({ team: game.format === 'team', text: null, data, me }) });
+    return { status: 'none', reason: why };
   }
-  await putGame(fillIn(game, { ...game, r: rounds, rounds: rounds.length }));
+  await updateGame(id, (now) => (fits(now) ? fillIn(now, { r: rounds, rounds: rounds.length }) : null));   // it may have been edited or deleted meanwhile
   return { status: 'filled' };
 }
 
 // Once a week, if you turned it on: every game to Downloads/GeoLoggr, one file a month so they don't pile up.
+// The file name has a code of its own for each installation, and a new one when many games are gone, so that a backup only
+// ever replaces an older backup of the same games.
 let backingUp = false;
 async function autoBackup() {
-  const settings = await getSettings();
-  if (!settings.autoBackup || backingUp || !(await chrome.permissions.contains({ permissions: ['downloads'] }))) return;
-  const { lastBackup, lastAuto } = await store.get(['lastBackup', 'lastAuto']);
-  if (lastAuto && Date.now() - lastAuto.at < 7 * 86400000) return;
+  if (backingUp) return;
   backingUp = true;
   try {
+    const settings = await getSettings(), { lastAuto } = await store.get('lastAuto');
+    if (!settings.autoBackup || (lastAuto && Date.now() - lastAuto.at < 7 * 86400000) || !(await chrome.permissions.contains({ permissions: ['downloads'] }))) return;
     const games = (await allGames()).sort(byTime);
-    // never replace a good backup with a much smaller one, whatever happened to the games here
-    if (!games.length || (lastAuto && games.length < lastAuto.games * 0.9)) return;
+    if (!games.length) return;
+    const code = lastAuto && games.length >= lastAuto.games * 0.9 ? lastAuto.code ?? '' : '-' + crypto.randomUUID().slice(0, 4);
     const bytes = new TextEncoder().encode(makeBackup(games, settings));
     let text = '';
     for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    await chrome.downloads.download({ url: 'data:application/json;base64,' + btoa(text), filename: `GeoLoggr/geologgr-backup-${localDate(new Date()).slice(0, 7)}.json`, conflictAction: 'overwrite', saveAs: false });
-    const done = { at: Date.now(), games: games.length };
-    await store.set({ lastAuto: done, ...(!lastBackup || lastBackup.at < done.at ? { lastBackup: done } : {}) });
-  } finally { backingUp = false; }
+    await chrome.downloads.download({ url: 'data:application/json;base64,' + btoa(text), filename: `GeoLoggr/geologgr-backup-${localDate(new Date()).slice(0, 7)}${code}.json`, conflictAction: 'overwrite', saveAs: false });
+    const lastBackup = { at: Date.now(), games: games.length };
+    await store.set({ lastAuto: { ...lastBackup, code }, lastBackup });
+  } catch (_) { /* tried again with the next game */ } finally { backingUp = false; }
 }
-chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings && c.settings.newValue && c.settings.newValue.autoBackup) autoBackup().catch(() => {}); });
 
 // "Record now" on a game that failed a check, or a link that was pasted. First straight from GeoGuessr's game data, with no page involved.
 // If that isn't enough (NM and Turbo look alike there, or the page disagreed with it), open the summary and read both.
 async function retry({ id, format }) {
   const item = ((await store.get('skipped')).skipped || []).find((x) => x.id === id);
-  if (await getGame(id)) return already(id);
+  const saved = await getGame(id);
+  if (saved) return already(saved);
   if (!item || !isConflict(item.reason)) {
     try {
       const input = { id, team: format === 'team', text: null, ...(await readGame(id)), at: item ? item.at : null }, { data } = input;
       const res = isFinished(data) && readResult(input);
       await trace(id, 'direct', { result: res ? res.status : 'not finished', reason: res && res.reason, ...describe(input) });
-      if (res && res.status === 'game') return await save(res.game);
-    } catch (e) { await trace(id, 'direct', { result: 'could not read', reason: String((e && e.message) || e) }); }   // the page can still do it
+      if (res && res.status === 'game') return await save(res.game, true);
+    } catch (e) { await trace(id, 'direct', { result: 'could not read', reason: String(e?.message || e) }); }   // the page can still do it
   }
   await change('wanted', [], (list) => [...list.filter((x) => x !== id), id].slice(-20));
   await chrome.tabs.create({ url: `https://www.geoguessr.com/${format === 'team' ? 'team-duels' : 'duels'}/${encodeURIComponent(id)}/summary` });
@@ -220,4 +230,7 @@ async function badge() {
   chrome.action.setBadgeText({ text });
   chrome.action.setBadgeBackgroundColor({ color });
 }
-chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && (c.settings || c.skipped)) badge(); });
+chrome.storage.local.onChanged.addListener((c) => {
+  if (c.settings || c.skipped) badge();
+  if (c.settings) autoBackup();
+});

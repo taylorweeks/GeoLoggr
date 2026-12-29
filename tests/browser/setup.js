@@ -36,14 +36,15 @@ export function add(id, { change = 14, label = 'Turbo', when = new Date(), pageC
     text: page || `<pre>Duels - ${label}\n${stamp(when)}\n${win ? 'VICTORY!' : 'DEFEAT!'}\n${pageChange > 0 ? '+' : ''}${pageChange} RATING\nROUND 6\n${win ? '2,400 HP\n0 HP' : '0 HP\n900 HP'}</pre>` };
 }
 async function mock(ctx) {
-  await ctx.route(/geoguessr\.com/, (route) => {
+  await ctx.route(/geoguessr\.com/, async (route) => {
     const u = new URL(route.request().url());
     const json = (b) => route.fulfill({ json: b, headers: { 'access-control-allow-origin': 'https://www.geoguessr.com', 'access-control-allow-credentials': 'true' } });
     // state.direct: can the background worker read GeoGuessr itself, or only the page?
     if (route.request().serviceWorker() && !state.direct) return route.fulfill({ status: 401, body: '' });
+    if (u.pathname === '/api/v3/profiles') state.profiles = (state.profiles || 0) + 1;
     if (u.pathname === '/api/v3/profiles') return json({ user: { id: 'me' } });
     const api = /^\/api\/duels\/(.+)/.exec(u.pathname);
-    if (api) { state.calls = (state.calls || 0) + 1; return state[api[1]] ? json(state[api[1]].data()) : route.fulfill({ status: 404, body: '' }); }
+    if (api) { state.calls = (state.calls || 0) + 1; await state.hold; return state[api[1]] ? json(state[api[1]].data()) : route.fulfill({ status: 404, body: '' }); }
     const s = /^\/duels\/([^/]+)\/summary/.exec(u.pathname);
     return route.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${s && state[s[1]] ? state[s[1]].text : 'GeoGuessr'}</body>` });
   });

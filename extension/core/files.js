@@ -37,7 +37,8 @@ const unescapeXml = (s) => (s.includes('&') ? s.replace(/&(?:#x([0-9a-f]+)|#(\d+
   const c = parseInt(h || d, h ? 16 : 10);
   return c <= 0x10ffff ? String.fromCodePoint(c) : '';
 }) : s);
-const attr = (tag, name) => { const m = new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(tag); return m ? unescapeXml(m[1]) : null; };
+const patterns = {};                // one per attribute name: making a pattern costs more than using it, and sheets have many cells
+const attr = (tag, name) => { const m = (patterns[name] ||= new RegExp(`(?:^|\\s)${name}="([^"]*)"`)).exec(tag); return m ? unescapeXml(m[1]) : null; };
 const textOf = (xml) => { let s = ''; for (const m of xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) s += unescapeXml(m[1]); return s; };
 const colIndex = (ref) => { let n = 0; for (const ch of ref) { const c = ch.charCodeAt(0); if (c < 65) break; n = n * 26 + c - 64; } return n - 1; };
 // some programs write <x:row> instead of <row>
