@@ -72,57 +72,39 @@ export function falseDiscovery(ps) {
 // Least squares with standard errors that allow games in the same cluster (session) to be alike.
 // X: array of columns, y: values, cluster: integer per row. Columns that add nothing are dropped (coefficient null).
 export function clusteredRegression(X, y, cluster) {
-  const n = y.length;
-  let k = X.length;
+  const n = y.length, all = [...X, y], size = X.length;
   const dot = (a, b) => { let s = 0; for (let i = 0; i < n; i++) s += a[i] * b[i]; return s; };
-  // pick columns that are not a combination of the earlier ones (Gram–Schmidt)
-  const kept = [], ortho = [];
-  for (let j = 0; j < k; j++) {
-    const v = Float64Array.from(X[j]);
-    const size = dot(v, v);
-    for (const o of ortho) { const f = dot(v, o.v) / o.n; for (let i = 0; i < n; i++) v[i] -= f * o.v[i]; }
-    const left = dot(v, v);
-    if (size > 0 && left > 1e-8 * size) { kept.push(j); ortho.push({ v, n: left }); }
+  const M = all.map(() => new Float64Array(size + 1));
+  for (let a = 0; a <= size; a++) for (let b = 0; b <= a; b++) M[a][b] = M[b][a] = dot(all[a], all[b]);
+  // Works through the columns one at a time (the sweep operator). M[j][j] is what the earlier columns leave unexplained of
+  // column j; if that is nothing, it is a combination of them and is left out. In the end the kept part of M is the
+  // inverse of X'X, and its last column the coefficients.
+  const total = M.map((row, j) => row[j]), kept = [];
+  for (let c = 0; c < size; c++) {
+    const d = M[c][c];
+    if (!(total[c] > 0 && d > 1e-8 * total[c])) continue;
+    kept.push(c);
+    for (let j = 0; j <= size; j++) if (j !== c) M[c][j] /= d;
+    for (let r = 0; r <= size; r++) {
+      const f = M[r][c];
+      if (r === c || !f) continue;
+      for (let j = 0; j <= size; j++) if (j !== c) M[r][j] -= f * M[c][j];
+      M[r][c] = -f / d;
+    }
+    M[c][c] = 1 / d;
   }
-  const cols = kept.map((j) => X[j]);
-  k = cols.length;
-  const inv = invert(cols.map((a) => cols.map((b) => dot(a, b))));
-  const xy = cols.map((a) => dot(a, y));
-  const beta = inv.map((row) => row.reduce((s, v, j) => s + v * xy[j], 0));
-  const scores = new Map();
+  const beta = kept.map((j) => M[j][size]), cols = kept.map((j) => X[j]), k = kept.length, scores = new Map();
   for (let i = 0; i < n; i++) {
-    let e = y[i];
+    let e = y[i], s = scores.get(cluster[i]);
     for (let j = 0; j < k; j++) e -= beta[j] * cols[j][i];
-    let s = scores.get(cluster[i]);
     if (!s) scores.set(cluster[i], s = new Float64Array(k));
     for (let j = 0; j < k; j++) s[j] += e * cols[j][i];
   }
-  const G = scores.size;
-  const adj = G > 1 && n > k ? (G / (G - 1)) * ((n - 1) / (n - k)) : NaN;
-  const se = beta.map((_, j) => {
+  const G = scores.size, adj = G > 1 && n > k ? (G / (G - 1)) * ((n - 1) / (n - k)) : NaN, coef = X.map(() => null);
+  kept.forEach((c, j) => {
     let v = 0;
-    for (const s of scores.values()) { let u = 0; for (let m = 0; m < k; m++) u += inv[j][m] * s[m]; v += u * u; }
-    return Math.sqrt(v * adj);
+    for (const s of scores.values()) { let u = 0; for (let m = 0; m < k; m++) u += M[c][kept[m]] * s[m]; v += u * u; }
+    coef[c] = { beta: beta[j], se: Math.sqrt(v * adj) };
   });
-  const out = X.map(() => null);
-  kept.forEach((j, i) => { out[j] = { beta: beta[i], se: se[i] }; });
-  return { coef: out, df: G - 1, n };
-}
-
-function invert(A) {
-  const n = A.length;
-  const M = A.map((row, i) => [...row, ...row.map((_, j) => (i === j ? 1 : 0))]);
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
-    [M[c], M[p]] = [M[p], M[c]];
-    const d = M[c][c];
-    for (let j = 0; j < 2 * n; j++) M[c][j] /= d;
-    for (let r = 0; r < n; r++) {
-      if (r === c) continue;
-      const f = M[r][c];
-      if (f) for (let j = 0; j < 2 * n; j++) M[r][j] -= f * M[c][j];
-    }
-  }
-  return M.map((row) => row.slice(n));
+  return { coef, df: G - 1, n };
 }

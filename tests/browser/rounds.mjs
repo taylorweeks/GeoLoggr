@@ -39,17 +39,35 @@ await run(async ({ ctx, dash, games, open, shot }) => {
     await dash.getByRole('row', { name: /Moving/ }).getByRole('button', { name: 'Edit' }).click(); await dash.getByText('Round by round (6)').click(); await dash.getByRole('cell', { name: '4,500', exact: true }).first().waitFor(); await shot('edit-rounds');
     await dash.getByRole('textbox', { name: 'Map' }).fill('Renamed'); await dash.getByRole('button', { name: 'Save' }).click(); await dash.getByText('Game updated').waitFor(); assert.equal((await get(G + '06')).r.length, 6, 'editing keeps the rounds');
   });
-  await step('automatic backup: once a week, one file a month, never a much smaller one', async () => {
+  await step('a link to a game that is already here without one fills it in', async () => {
+    add(G + '07', { change: 11, moving: true, when: day, rounds: true }); const n = (await games()).length, date = await dash.evaluate((t) => new Date(t).toLocaleDateString('sv'), day.getTime() - 600000);
+    await put([{ id: 'x-typed-in', format: 'duels', date, mode: 'Moving', change: 11 }]);
+    await dash.getByRole('button', { name: 'Add a game' }).click(); await dash.getByLabel('GeoGuessr link').fill(`https://www.geoguessr.com/duels/${G}07/summary`); await dash.getByRole('button', { name: 'Get game' }).click(); await dash.getByText('Recorded Duels: Moving · +11').waitFor();
+    assert.equal((await games()).length, n + 1); assert.equal(await get('x-typed-in'), undefined); assert.equal((await get(G + '07')).r.length, 6);
+  });
+  await step('a game deleted while its rounds are on the way stays deleted, and an edited one keeps the edit', async () => {
+    let go; const made = { format: 'duels', date: '2026-12-01', mode: 'Moving', change: 14 }; add(G + '08', { rounds: true }); add(G + '09', { rounds: true }); await put([{ ...made, id: G + '08' }, { ...made, id: G + '09' }]);
+    state.hold = new Promise((ok) => { go = ok; }); const calls = state.calls;
+    const answers = dash.evaluate((ids) => Promise.all(ids.map((id) => chrome.runtime.sendMessage({ type: 'details', id }))), [G + '08', G + '09']); while (state.calls < calls + 2) await dash.waitForTimeout(20);
+    await dash.evaluate(async ([gone, edited]) => { const db = await import('/core/db.js'); await db.deleteGame(gone); await db.putGame({ ...(await db.getGame(edited)), map: 'Edited' }); }, [G + '08', G + '09']); go(); state.hold = null; await answers;
+    assert.equal(await get(G + '08'), undefined); const g = await get(G + '09'); assert.deepEqual([g.map, g.r.length], ['Edited', 6]);
+  });
+  await step('automatic backup: once a week, one file a month, never over a backup of other games', async () => {
     const sw = ctx.serviceWorkers()[0];
     await sw.evaluate(() => { self.saved = []; chrome.permissions.contains = async () => true; chrome.downloads = { download: async (o) => { self.saved.push(o); return 1; } }; });
     const saved = () => sw.evaluate(() => self.saved), poke = () => dash.evaluate(async (n) => { const { settings = {} } = await chrome.storage.local.get('settings'); await chrome.storage.local.set({ settings: { ...settings, autoBackup: true, minGames: 20 + n } }); }, Math.floor(Math.random() * 100));
-    await poke(); await dash.waitForTimeout(500); let list = await saved(); assert.equal(list.length, 1); assert.match(list[0].filename, /^GeoLoggr\/geologgr-backup-\d{4}-\d{2}\.json$/); assert.equal(list[0].conflictAction, 'overwrite');
+    await poke(); await dash.waitForTimeout(500); let list = await saved(); assert.equal(list.length, 1); assert.match(list[0].filename, /^GeoLoggr\/geologgr-backup-\d{4}-\d{2}-[0-9a-f]{4}\.json$/); assert.equal(list[0].conflictAction, 'overwrite');
     const text = Buffer.from(list[0].url.split(',')[1], 'base64').toString('utf8'); assert.equal(JSON.parse(text).games.length, (await games()).length); assert.ok(JSON.parse(text).games.some((g) => g.r));
     await poke(); await dash.waitForTimeout(400); assert.equal((await saved()).length, 1, 'not again within the week');
-    const old = (games) => dash.evaluate(([at, n]) => chrome.storage.local.set({ lastAuto: { at, games: n } }), [Date.now() - 8 * 86400000, games]);
-    await old(500); await poke(); await dash.waitForTimeout(400); assert.equal((await saved()).length, 1, 'a good backup is not replaced by a small one');
-    await old(3); await poke(); await dash.waitForTimeout(400); assert.equal((await saved()).length, 2);
+    const old = (games) => dash.evaluate(async ([at, n]) => { const { lastAuto } = await chrome.storage.local.get('lastAuto'); await chrome.storage.local.set({ lastAuto: { ...lastAuto, at, games: n } }); }, [Date.now() - 8 * 86400000, games]), name = async (k) => (await saved())[k].filename;
+    await old(3); await poke(); await dash.waitForTimeout(400); assert.equal(await name(1), await name(0), 'the same file is brought up to date');
+    await old(500); await poke(); await dash.waitForTimeout(400); assert.equal((await saved()).length, 3, 'still backed up after many games were deleted'); assert.notEqual(await name(2), await name(0), 'without replacing the bigger backup');
     await dash.evaluate(() => chrome.storage.local.set({ settings: {} }));
+  });
+  await step('settings from a backup only turn on automatic backup where Chrome allows it', async () => {
+    const f = join(dir, 'auto.json'); writeFileSync(f, makeBackup([{ id: 'x-another-one', format: 'duels', date: '2026-11-01', mode: 'NM', change: 5 }], { autoBackup: true, closeHp: 1200 }));
+    await open('data'); await dash.setInputFiles('#file', f); await dash.getByLabel('Also use the settings from this backup').check(); await dash.getByRole('button', { name: 'Import 1 game' }).click(); await dash.getByText('1 game imported').waitFor();
+    const { settings } = await dash.evaluate(() => chrome.storage.local.get('settings')); assert.deepEqual([settings.autoBackup, settings.closeHp], [false, 1200]); await dash.evaluate(() => chrome.storage.local.set({ settings: {} }));
   });
   await step('the Rounds page with a long history', async () => {
     const f = join(dir, 'rounds.json'), all = roundPlayer(8, 400, { skill: (g) => 1000 + 80 * Math.sin(g / 60), lean: (g, r) => (r >= 6 ? -500 : 150) }); writeFileSync(f, makeBackup(all, {}));

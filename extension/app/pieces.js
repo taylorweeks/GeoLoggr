@@ -12,7 +12,7 @@ export const getBreakdowns = (app) => app.memo('breakdowns', () => S.breakdowns(
 export const getMaps = (app) => app.memo('maps', () => S.maps(app.D, app.ix, app.settings));
 export const getSessions = (app) => app.memo('sessions', () => S.sessionReport(app.D, app.ix));
 export const getNow = (app) => S.ratingNow(app.D, app.ix, app.hidden);
-export const getForecast = (app) => app.memo('forecast', () => S.forecast(app.D, app.ix, getNow(app), getLevel(app)));
+export const getForecast = (app, games = 100) => app.memo('forecast' + games, () => S.forecast(app.D, app.ix, getNow(app), getLevel(app), { games }));
 
 // ---------------------------------------------------------------- verdicts and ranges
 const WORDS = { clear: { up: '▲ Clearly better', down: '▼ Clearly worse' }, hint: { up: '△ Maybe better', down: '▽ Maybe worse' } };

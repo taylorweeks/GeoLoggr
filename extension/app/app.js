@@ -124,6 +124,7 @@ function nudge() {
 const viewFromAddress = () => (Object.hasOwn(VIEWS, location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
 function go() {
   app.view = viewFromAddress();
+  app.ui.importing = false;                             // leaving an import that wasn't confirmed ends it
   render();
   window.scrollTo(0, 0);
 }
@@ -141,13 +142,15 @@ refresh().then(() => {
   addEventListener('hashchange', go);
 }, (e) => document.getElementById('view').replaceChildren(card('', 'Your games couldn’t be opened', null, h('p', null, `${e && e.message}. Close other GeoLoggr tabs and reload this one.`))));
 
-// Keeps up with games recorded while the dashboard is open, but not while a dialog or an import is being filled in.
+// Keeps up with games recorded while the dashboard is open, but not while something is being filled in or fetched.
+const occupied = () => app.ui.importing || app.ui.fetching || document.querySelector('dialog[open]') || document.getElementById('paste')?.value
+  || (document.hasFocus() && document.activeElement?.matches('textarea, input:not([type=checkbox], [type=file])'));
 let timer, everything = false;
 function later(all) {
   everything = everything || all;
   clearTimeout(timer);
   timer = setTimeout(async () => {
-    if (document.querySelector('dialog[open]') || app.ui.importing) { later(false); return; }
+    if (occupied()) { later(false); return; }
     const full = everything;
     everything = false;
     if (full) refresh(); else { await readState(); render(); }
@@ -155,4 +158,8 @@ function later(all) {
 }
 db.onChange(() => later(true));
 const but = (settings) => JSON.stringify({ ...settings, theme: null });   // the theme changes nothing that has to be worked out again
-chrome.storage.onChanged.addListener((c) => { if (c.settings && but(c.settings.oldValue) !== but(c.settings.newValue)) later(true); else if (c.skipped || c.ignoredGaps || c.lastSeen || c.lastBackup) later(false); });
+chrome.storage.local.onChanged.addListener((c) => {
+  if (c.lastSeen) app.lastSeen = c.lastSeen.newValue;   // only Settings shows it
+  if (c.settings && but(c.settings.oldValue) !== but(c.settings.newValue)) later(true);
+  else if (c.skipped || c.ignoredGaps || c.lastBackup || (c.lastSeen && app.view === 'settings')) later(false);
+});

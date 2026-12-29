@@ -1,8 +1,8 @@
 // GeoLoggr — background worker. Sleeps until a GeoGuessr tab reports a finished game, checks it and stores it.
-import { allGames, getGame, putGame, getSettings, hiddenModes } from './core/db.js';
+import { allGames, getGame, putGame, updateGame, getSettings, hiddenModes } from './core/db.js';
 import { makeBackup } from './core/files.js';
 import { describe, isConflict, isFinished, parsePage, parseRounds, readResult } from './core/recorder.js';
-import { FORMATS, byTime, fillIn, localDate } from './core/games.js';
+import { FORMATS, byTime, fillIn, localDate, planImport } from './core/games.js';
 
 const store = chrome.storage.local;
 const FRESH_MIN = 15;                 // a summary this recent counts as just played
@@ -106,12 +106,15 @@ async function finish(msg) {
       status(`${label} not recorded: ${res.reason}.`);
       return { status: 'failed', label, format, reason: res.reason };
     }
-    return await save(res.game);
+    return await save(res.game, wanted);
   } finally { inFlight.delete(msg.id); }
 }
 
-async function save(game) {
-  await putGame(game);
+// asked: you asked for this one, so it may already be here without its link, from a spreadsheet or typed in. Then it takes
+// that one's place. A game that was just played is always new.
+async function save(game, asked) {
+  const [same] = asked ? planImport(await allGames(), [game]).update : [];
+  await (same ? putGame(same.game, same.oldId) : putGame(game));
   autoBackup();
   await settle(game.id);
   const label = FORMATS[game.format];
@@ -148,16 +151,19 @@ async function details({ id }) {
   const { rounds, reason } = isFinished(data) ? parseRounds(data, me) : { rounds: null, reason: 'the game isn’t marked as finished' };
   // it has to be the same game that was saved: same number of rounds, same winner
   const [mine, theirs] = rounds ? rounds[rounds.length - 1] : [];
-  const why = reason || ((game.rounds !== null && game.rounds !== rounds.length) || mine > theirs !== game.change > 0 ? 'the rounds don’t match the saved game' : null);
+  const fits = (g) => (g.rounds === null || g.rounds === rounds.length) && mine > theirs === g.change > 0;
+  const why = reason || (fits(game) ? null : 'the rounds don’t match the saved game');
   if (why) {
     await trace(id, 'rounds', { reason: why, ...describe({ team: game.format === 'team', text: null, data, me }) });
     return { status: 'none', reason: why };
   }
-  await putGame(fillIn(game, { ...game, r: rounds, rounds: rounds.length }));
+  await updateGame(id, (now) => (fits(now) ? fillIn(now, { r: rounds, rounds: rounds.length }) : null));   // it may have been edited or deleted meanwhile
   return { status: 'filled' };
 }
 
 // Once a week, if you turned it on: every game to Downloads/GeoLoggr, one file a month so they don't pile up.
+// The file name has a code of its own for each installation, and a new one when many games are gone, so that a backup only
+// ever replaces an older backup of the same games.
 let backingUp = false;
 async function autoBackup() {
   if (backingUp) return;
@@ -166,14 +172,14 @@ async function autoBackup() {
     const settings = await getSettings(), { lastAuto } = await store.get('lastAuto');
     if (!settings.autoBackup || (lastAuto && Date.now() - lastAuto.at < 7 * 86400000) || !(await chrome.permissions.contains({ permissions: ['downloads'] }))) return;
     const games = (await allGames()).sort(byTime);
-    // never replace a good backup with a much smaller one, whatever happened to the games here
-    if (!games.length || (lastAuto && games.length < lastAuto.games * 0.9)) return;
+    if (!games.length) return;
+    const code = lastAuto && games.length >= lastAuto.games * 0.9 ? lastAuto.code ?? '' : '-' + crypto.randomUUID().slice(0, 4);
     const bytes = new TextEncoder().encode(makeBackup(games, settings));
     let text = '';
     for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    await chrome.downloads.download({ url: 'data:application/json;base64,' + btoa(text), filename: `GeoLoggr/geologgr-backup-${localDate(new Date()).slice(0, 7)}.json`, conflictAction: 'overwrite', saveAs: false });
+    await chrome.downloads.download({ url: 'data:application/json;base64,' + btoa(text), filename: `GeoLoggr/geologgr-backup-${localDate(new Date()).slice(0, 7)}${code}.json`, conflictAction: 'overwrite', saveAs: false });
     const lastBackup = { at: Date.now(), games: games.length };
-    await store.set({ lastAuto: lastBackup, lastBackup });
+    await store.set({ lastAuto: { ...lastBackup, code }, lastBackup });
   } catch (_) { /* tried again with the next game */ } finally { backingUp = false; }
 }
 
@@ -188,7 +194,7 @@ async function retry({ id, format }) {
       const input = { id, team: format === 'team', text: null, ...(await readGame(id)), at: item ? item.at : null }, { data } = input;
       const res = isFinished(data) && readResult(input);
       await trace(id, 'direct', { result: res ? res.status : 'not finished', reason: res && res.reason, ...describe(input) });
-      if (res && res.status === 'game') return await save(res.game);
+      if (res && res.status === 'game') return await save(res.game, true);
     } catch (e) { await trace(id, 'direct', { result: 'could not read', reason: String(e?.message || e) }); }   // the page can still do it
   }
   await change('wanted', [], (list) => [...list.filter((x) => x !== id), id].slice(-20));

@@ -45,7 +45,17 @@ export const allGames = async () => result((await read('games')).getAll());
 export const getGame = async (id) => result((await read('games')).get(id));
 export const allBatches = async () => result((await read('batches')).getAll());
 
-export const putGame = (game) => write(['games'], (tx) => { tx.objectStore('games').put(game); });
+// oldId: the game it takes the place of, when that one was saved without GeoGuessr's own id
+export const putGame = (game, oldId = game.id) => write(['games'], (tx) => {
+  const s = tx.objectStore('games');
+  if (oldId !== game.id) s.delete(oldId);
+  s.put(game);
+});
+// Changes a game as it is at that moment. fn(game) → the new version, or null to leave it alone.
+export const updateGame = (id, fn) => write(['games'], async (tx) => {
+  const s = tx.objectStore('games'), now = await result(s.get(id)), next = now && fn(now);
+  if (next) s.put(next);
+});
 export const deleteGame = (id) => write(['games'], (tx) => { tx.objectStore('games').delete(id); });
 
 export const applyImport = (plan, batch) => write(['games', 'batches'], (tx) => {

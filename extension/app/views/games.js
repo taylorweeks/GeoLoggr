@@ -97,11 +97,14 @@ export function editGame(app, game, gap = null) {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(form));
     // with no clock time, a missing game goes right before the game that showed it was missing
-    const between = gap && (gap.a.date === gap.b.date ? (gap.a.t + gap.b.t) / 2 : gap.b.t - 1);
+    const between = gap && (gap.a.date === gap.b.date ? (gap.a.t + gap.b.t) / 2 : Math.max(sortKey(gap.b.date, null), gap.b.t - 1));
     const moved = !game || v.date !== game.date || (v.time || null) !== game.time;
     const res = cleanGame({ id: game ? game.id : newId(), src: game ? game.src : 'manual', batch: game ? game.batch : null, r: game ? game.r : null, ...v, t: gap && v.date === gap.b.date && !v.time ? between : moved ? sortKey(v.date, v.time || null, game ? game.t % 60000 : 59000) : game.t });
     if (!res.ok) { error.textContent = `Can’t save: ${res.error}.`; error.hidden = false; return; }
-    try { await db.putGame(res.game); } catch (x) { error.textContent = `Can’t save: ${x.message}`; error.hidden = false; return; }
+    try {
+      await db.putGame(res.game);
+      if (gap && res.game.t === gap.b.t) await db.putGame({ ...gap.b, t: gap.b.t + 0.5 });   // that one was the very first of its day: make room
+    } catch (x) { error.textContent = `Can’t save: ${x.message}`; error.hidden = false; return; }
     box.close(); await app.refresh(); toast(game ? 'Game updated' : 'Game added');
   }
   async function remove() {

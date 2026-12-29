@@ -186,33 +186,32 @@ function seeded(seed) {
 
 // Plays the next games out 2,000 times: your level (its uncertainty, and the drift it has shown before), opponents
 // like your recent ones, and GeoGuessr's rating formula. → where the rating is after every 5 games
+// All runs move one game at a time, so a shorter forecast is exactly the start of a longer one.
 export function forecast(D, ix, now, lvl, { games = 100, runs = 2000 } = {}) {
-  if (!lvl) return null;
-  const { gain, loss } = summary(D, ix), K = D.k || gain + loss, rnd = seeded(7), step = Math.sqrt(lvl.drift), width = games + 1;
-  const normal = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
-  const gaps = ix.slice(-200).map((i) => theirs(D, i) - D.before[i]), cost = gaps.map((gap) => K * expectedScore(0, gap)), paths = new Float64Array(runs * width);
-  for (let r = 0; r < runs; r++) {
-    let mine = lvl.rating + lvl.se * normal(), rating = paths[r * width] = now;
-    for (let g = 1; g <= games; g++) {
-      if (step) mine += step * normal();
-      const k = Math.floor(rnd() * gaps.length);
-      paths[r * width + g] = rating -= rnd() < 1 / (1 + Math.exp(C * (rating + gaps[k] - mine))) ? cost[k] - K : cost[k];
+  const { gain, loss } = summary(D, ix), K = D.k || gain + loss;
+  if (!lvl || !K) return null;                                   // K isn't known until there are both wins and losses
+  const rnd = seeded(7), drift = Math.sqrt(lvl.drift);
+  const gaps = ix.slice(-200).map((i) => theirs(D, i) - D.before[i]), cost = gaps.map((gap) => K * expectedScore(0, gap));
+  const ratings = [new Float64Array(runs).fill(now)], steps = [];        // after each game, in every run
+  const mine = Float64Array.from(ratings[0], () => lvl.rating + lvl.se * Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()));
+  for (let g = 1; g <= games; g++) {
+    const before = ratings[g - 1], after = ratings[g] = new Float64Array(runs);
+    for (let r = 0; r < runs; r++) {
+      const level = mine[r] += rnd() < 0.5 ? drift : -drift, k = Math.floor(rnd() * gaps.length);   // a step up or down each game adds up to normal drift
+      after[r] = before[r] - (rnd() < 1 / (1 + Math.exp(C * (before[r] + gaps[k] - level))) ? cost[k] - K : cost[k]);
     }
   }
-  const column = new Float64Array(runs), q = (x) => column[Math.floor(x * runs)], steps = [];
   for (let g = 0; g <= games; g += 5) {
-    for (let r = 0; r < runs; r++) column[r] = paths[r * width + g];
-    column.sort();
+    const sorted = ratings[g].slice().sort(), q = (x) => sorted[Math.floor(x * runs)];
     steps.push({ g, lo: q(0.1), q1: q(0.25), mid: q(0.5), q3: q(0.75), hi: q(0.9) });
   }
   return { steps,
     at: (g) => steps[g / 5],
     // chance of touching a rating at some point within the next `within` games
     reach(target, within = games) {
-      const side = target >= now ? 1 : -1;
-      let hits = 0;
-      for (let r = 0; r < runs; r++) for (let k = r * width, end = k + within; k <= end; k++) if (side * (paths[k] - target) >= 0) { hits++; break; }
-      return hits / runs;
+      const up = target >= now, hit = new Uint8Array(runs);
+      for (let g = 0; g <= within; g++) for (let r = 0; r < runs; r++) if (up ? ratings[g][r] >= target : ratings[g][r] <= target) hit[r] = 1;
+      return mean(hit);
     } };
 }
 

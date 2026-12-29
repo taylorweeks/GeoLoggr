@@ -37,7 +37,7 @@ function findingsList(app) {
 }
 
 function facts(app, now, lvl) {
-  const f = getForecast(app), ses = getSessions(app), curve = S.winCurve(app.D, app.ix), out = [];
+  const f = getForecast(app, 50), ses = getSessions(app), curve = S.winCurve(app.D, app.ix), out = [];
   const add = (href, title, text) => out.push(h('li', null, h('strong', null, title), ' ', text, ' ', h('a', { href }, 'More')));
   if (lvl) add('#strength', now > lvl.hi ? 'You’re rated above your level.' : now < lvl.lo ? 'You’re rated below your level.' : 'Your rating is about right.', `Your results say ${int(lvl.rating)}, give or take ${int((lvl.hi - lvl.lo) / 2)}.`);
   if (f) { const at = f.at(50); add('#outlook', `Swings of ${int(Math.round((at.hi - at.lo) / 20) * 10)} are normal.`, `50 games from now you’ll probably be between ${int(at.lo)} and ${int(at.hi)}.`); }

@@ -43,8 +43,9 @@ export function data(app) {
 
 async function undo(app, b) {
   if (!(await confirmBox(`Undo the import of ${b.name}?`, `This deletes the games it added. Details it filled in on games you already had stay.`, 'Undo import'))) return;
-  const n = await db.undoImport(b.id);
+  const n = await db.undoImport(b.id), last = app.lastBackup;
   await app.refresh();
+  if (last && last.games > app.games.length) await chrome.storage.local.set({ lastBackup: { ...last, games: app.games.length } });   // so the reminder counts from here
   toast(`${many(n, 'game')} removed`);
 }
 // ---------------------------------------------------------------- step 1: choose
@@ -87,7 +88,12 @@ async function step(app, work, source, restart) {
     const games = [], problems = [];
     source.backup.games.forEach((raw, k) => { const r = cleanGame({ ...raw, batch: null }); if (r.ok) games.push(r.game); else problems.push({ row: k + 1, reason: r.error }); });
     const settings = h('input', { type: 'checkbox', checked: !app.games.length });
-    work.replaceChildren(preview(app, source.name, games, problems, 'Game', restart, async () => { if (settings.checked) await db.saveSettings(db.cleanSettings(source.backup.settings)); },
+    work.replaceChildren(preview(app, source.name, games, problems, 'Game', restart, async () => {
+      if (!settings.checked) return;
+      const s = db.cleanSettings(source.backup.settings);
+      // Chrome's permission to save files doesn't come along with the backup
+      await db.saveSettings({ ...s, autoBackup: s.autoBackup && await chrome.permissions.contains({ permissions: ['downloads'] }) });
+    },
       h('label.switch', { style: { margin: '12px 0' } }, settings, 'Also use the settings from this backup')));
     return;
   }

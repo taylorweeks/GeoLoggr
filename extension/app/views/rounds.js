@@ -50,6 +50,7 @@ function comebackCard(app, F) {
 
 // Games saved before rounds were can still get them, as long as GeoGuessr has the game. One at a time, so as not to be a nuisance.
 function getRounds(app, F) {
+  if (app.ui.fetching) return app.ui.fetching;             // still going since you were last here
   const mine = app.D.games.filter((g) => g.format === app.filter.format && !app.hidden.has(g.mode)), missing = mine.filter((g) => !g.r && hasRealId(g) && !app.noRounds.includes(g.id)), have = mine.filter((g) => g.r).length;
   if (!missing.length) return F.games.length < 5 && !have ? card('', 'No rounds yet', null, h('p.soft', null, 'Rounds are saved with every game from now on. Games that came from a spreadsheet without a GeoGuessr link can’t get them.')) : null;
   const text = h('p', null, `${many(missing.length, 'game')} saved without rounds ${missing.length === 1 ? 'has' : 'have'} a GeoGuessr link, so their rounds can still be read. You need to be signed in to GeoGuessr in this browser. It takes about ${missing.length < 90 ? 'a minute' : `${Math.ceil(missing.length / 60)} minutes`}.`);
@@ -57,7 +58,7 @@ function getRounds(app, F) {
   let running = false;
   const button = h('button.btn.main', { onclick: () => { if (running) running = false; else go(); } }, 'Get the rounds');
   async function go() {
-    running = true; app.ui.importing = true;               // keeps the page still while games change underneath it
+    running = true; app.ui.fetching = el;                  // keeps the page still while games change underneath it
     button.textContent = 'Stop'; meter.hidden = false; report.replaceChildren();
     const none = [];
     let done = 0, filled = 0, failures = 0, why = '';
@@ -68,13 +69,14 @@ function getRounds(app, F) {
       done++; bar.style.width = `${100 * done / missing.length}%`; text.textContent = `${int(done)} of ${int(missing.length)} read, ${int(filled)} with rounds.`;
       await new Promise((ok) => setTimeout(ok, 350));
     }
-    running = false; app.ui.importing = false;
     // if none at all worked, the reader is more likely at fault than every game: leave them to be tried again
     if (filled && none.length) await chrome.storage.local.set({ noRounds: [...app.noRounds, ...none].slice(-5000) });
-    if (filled) { await app.refresh(); toast(`Rounds added to ${many(filled, 'game')}${failures >= 3 ? `, then it stopped: ${why}` : none.length ? `. ${many(none.length, 'other')} had none that could be read` : ''}`); return; }
+    running = false; app.ui.fetching = null;               // the dashboard redraws itself now if games changed
+    if (filled) { toast(`Rounds added to ${many(filled, 'game')}${failures >= 3 ? `, then it stopped: ${why}` : none.length ? `. ${many(none.length, 'other')} had none that could be read` : ''}`); return; }
     button.textContent = 'Try again';
     text.textContent = done ? `Couldn’t read any rounds: ${why}. Nothing was changed.` : 'Stopped.';
     if (done) report.replaceChildren(copyReport(app));
   }
-  return card('', have ? 'More rounds to get' : 'Get the rounds of your past games', null, text, meter, h('div.row', { style: { 'margin-top': '10px' } }, button, report));
+  const el = card('', have ? 'More rounds to get' : 'Get the rounds of your past games', null, text, meter, h('div.row', { style: { 'margin-top': '10px' } }, button, report));
+  return el;
 }

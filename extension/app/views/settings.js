@@ -25,6 +25,6 @@ export function settings(app) {
     card('', 'Modes', null, row('Moving games', 'Off hides them everywhere: filters, stats, charts and lists. They’re still saved quietly in the background, so your rating stays right and you can bring them back.', toggle('showMoving', 'Show Moving games'))),
     card('', 'Delete everything', null, row('Delete all games', 'Settings stay. This can’t be undone, so save a backup first.', h('button.btn.danger', { disabled: !app.games.length, onclick: async () => {
       if (!(await confirmBox(`Delete all ${many(app.games.length, 'game')}?`, 'This can’t be undone.', 'Delete all games'))) return;
-      await db.deleteEverything(); await chrome.storage.local.remove('lastBackup'); await app.refresh(); toast('All games deleted');
+      await db.deleteEverything(); await chrome.storage.local.remove(['lastBackup', 'lastAuto']); await app.refresh(); toast('All games deleted');
     } }, 'Delete all games'))));
 }

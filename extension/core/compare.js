@@ -161,7 +161,7 @@ export function combined(D, ix, { minGames }) {
   const n = ix.length, count = {}, g = D.games, { hour, prev, gameNo } = D;
   if (n < 150) return { need: 150, n };
   for (const i of ix) count[g[i].mode] = (count[g[i].mode] || 0) + 1;
-  const base = Object.keys(count).sort((a, b) => count[b] - count[a])[0], column = (get) => Float64Array.from(ix, get);
+  const base = Object.keys(count).sort((a, b) => count[b] - count[a])[0], column = (get) => { const out = new Float64Array(n); for (let k = 0; k < n; k++) out[k] = get(ix[k]); return out; };
   const factors = [
     ...MODES.filter((m) => m !== base).map((m) => [`${m} instead of ${base}`, (i) => g[i].mode === m]),
     ['Switched mode since the last game', (i) => prev[i] >= 0 && g[i].mode !== g[prev[i]].mode],

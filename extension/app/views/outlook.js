@@ -27,7 +27,7 @@ function planner(app, f, now) {
     const need = s.breakEven + (target - now) / (50 * (s.gain + s.loss)), word = target >= now ? 'reach' : 'drop to';
     const chance = (p) => (p < 0.01 ? 'Under 1%' : p > 0.99 ? 'Over 99%' : pct(p));
     out.replaceChildren(table([left(`Chance you ${word} ${int(target)}`), ''], [25, 50, 100].map((g) => row(`Within ${g} games`, h('strong', null, chance(f.reach(target, g)))))),
-      target > now ? h('p.foot', null, need < 0.95 ? `To get there in 50 games you’d need to win about ${pct(need)} of them. You usually win ${pct(s.winRate)}.` : 'That’s too far for 50 games.') : null);
+      target > now && !Number.isNaN(need) ? h('p.foot', null, need < 0.95 ? `To get there in 50 games you’d need to win about ${pct(need)} of them. You usually win ${pct(s.winRate)}.` : 'That’s too far for 50 games.') : null);
   }
   draw();
   return [h('div.row', null, h('label.row', null, 'Target', input), h('button.btn.small', { onclick: () => { input.value = peak + 1; draw(); } }, 'New peak')), h('div', { style: { height: '10px' } }), out];
