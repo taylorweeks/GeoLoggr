@@ -23,7 +23,7 @@ const VIEWS = {
 const UNFILTERED = new Set(['data', 'settings']);
 
 export const app = {
-  games: [], batches: [], settings: null, skipped: [], gaps: [], allGaps: [], ignoredGaps: [], lastSeen: null, lastBackup: null, noRounds: [],
+  games: [], batches: [], settings: null, skipped: [], gaps: [], allGaps: [], ignoredGaps: [], lastSeen: null, lastBackup: null, backupFailed: null, noRounds: [],
   D: null, ix: [],                                     // facts about every game; the games that match the filters
   hidden: new Set(), modes: MODES,                     // modes switched off in Settings; the ones to show
   filter: { format: 'duels', modes: new Set(), period: 'all', from: '', to: '' },
@@ -73,8 +73,7 @@ computerDark.addEventListener('change', () => app.settings && showTheme());
 
 // The small things around the games.
 async function readState() {
-  const { skipped = [], ignoredGaps = [], lastSeen = null, lastBackup = null, noRounds = [] } = await chrome.storage.local.get(['skipped', 'ignoredGaps', 'lastSeen', 'lastBackup', 'noRounds']);
-  Object.assign(app, { skipped, ignoredGaps, lastSeen, lastBackup, noRounds });
+  Object.assign(app, await chrome.storage.local.get({ skipped: [], ignoredGaps: [], lastSeen: null, lastBackup: null, backupFailed: null, noRounds: [] }));
 }
 
 function render() {
@@ -161,5 +160,5 @@ const but = (settings) => JSON.stringify({ ...settings, theme: null });   // the
 chrome.storage.local.onChanged.addListener((c) => {
   if (c.lastSeen) app.lastSeen = c.lastSeen.newValue;   // only Settings shows it
   if (c.settings && but(c.settings.oldValue) !== but(c.settings.newValue)) later(true);
-  else if (c.skipped || c.ignoredGaps || c.lastBackup || (c.lastSeen && app.view === 'settings')) later(false);
+  else if (c.skipped || c.ignoredGaps || c.lastBackup || c.backupFailed || (c.lastSeen && app.view === 'settings')) later(false);
 });

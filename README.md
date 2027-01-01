@@ -128,7 +128,8 @@ extension/
   core/      no browser UI: games, storage, reading files, reading GeoGuessr, and the statistics
              (derive: facts about each game · compare: is it real? · insight: estimates and descriptions ·
              rounds: inside a game)
-  app/       the dashboard: one file per page in views/, shared parts in pieces.js, charts.js and ui.js
+  app/       the dashboard: one file per page in views/, the add/edit form in game-form.js,
+             shared parts in pieces.js, charts.js and ui.js
   popup/     the toolbar popup
   content/   runs on geoguessr.com and notices finished games
   background.js

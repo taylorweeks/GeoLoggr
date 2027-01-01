@@ -2,7 +2,7 @@
 import * as S from '../core/stats.js';
 import { h, int, pct, signed, delta, modeTag, day, table, row, judged, left, text, played, segments, card, toast, utcDay } from './ui.js';
 import { lineChart, ticks } from './charts.js';
-import { editGame } from './views/games.js';
+import { editGame } from './game-form.js';
 
 export const elo = (v) => signed(v, 1);
 
