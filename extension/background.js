@@ -5,6 +5,7 @@ import { describe, isConflict, isFinished, parsePage, parseRounds, readResult } 
 import { FORMATS, byTime, fillIn, localDate, planImport } from './core/games.js';
 
 const store = chrome.storage.local;
+const DAY = 86400000;
 const FRESH_MIN = 15;                 // a summary this recent counts as just played
 const HOSTS = ['www.geoguessr.com', 'game-server.geoguessr.com'];
 
@@ -44,7 +45,7 @@ function change(key, fallback, fn) {
 // A game being played: remembered so that it can still be recorded if the tab leaves before the summary shows.
 async function watch({ id, team }) {
   const now = Date.now();
-  await change('watching', {}, (w) => ({ ...Object.fromEntries(Object.entries(w).filter(([, v]) => now - v.at < 2 * 86400000)), [id]: { team, at: now } }));
+  await change('watching', {}, (w) => ({ ...Object.fromEntries(Object.entries(w).filter(([, v]) => now - v.at < 2 * DAY)), [id]: { team, at: now } }));
   status('Watching a game in progress.');
   return { status: 'ok' };
 }
@@ -163,24 +164,36 @@ async function details({ id }) {
 
 // Once a week, if you turned it on: every game to Downloads/GeoLoggr, one file a month so they don't pile up.
 // The file name has a code of its own for each installation, and a new one when many games are gone, so that a backup only
-// ever replaces an older backup of the same games.
+// ever replaces an older backup of the same games. If it fails, Settings says why, and it tries again a day later.
 let backingUp = false;
 async function autoBackup() {
   if (backingUp) return;
   backingUp = true;
   try {
-    const settings = await getSettings(), { lastAuto } = await store.get('lastAuto');
-    if (!settings.autoBackup || (lastAuto && Date.now() - lastAuto.at < 7 * 86400000) || !(await chrome.permissions.contains({ permissions: ['downloads'] }))) return;
+    const settings = await getSettings(), { lastAuto, backupFailed } = await store.get(['lastAuto', 'backupFailed']), now = Date.now();
+    if (!settings.autoBackup || now - (lastAuto?.at ?? 0) < 7 * DAY || now - (backupFailed?.at ?? 0) < DAY) return;
+    if (!(await chrome.permissions.contains({ permissions: ['downloads'] }))) throw new Error('Chrome no longer lets GeoLoggr save files. Turn automatic backup off and on again');
     const games = (await allGames()).sort(byTime);
     if (!games.length) return;
     const code = lastAuto && games.length >= lastAuto.games * 0.9 ? lastAuto.code ?? '' : '-' + crypto.randomUUID().slice(0, 4);
     const bytes = new TextEncoder().encode(makeBackup(games, settings));
     let text = '';
     for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    await chrome.downloads.download({ url: 'data:application/json;base64,' + btoa(text), filename: `GeoLoggr/geologgr-backup-${localDate(new Date()).slice(0, 7)}${code}.json`, conflictAction: 'overwrite', saveAs: false });
+    await downloaded(await chrome.downloads.download({ url: 'data:application/json;base64,' + btoa(text), filename: `GeoLoggr/geologgr-backup-${localDate(new Date()).slice(0, 7)}${code}.json`, conflictAction: 'overwrite', saveAs: false }));
     const lastBackup = { at: Date.now(), games: games.length };
     await store.set({ lastAuto: { ...lastBackup, code }, lastBackup });
-  } catch (_) { /* tried again with the next game */ } finally { backingUp = false; }
+    await store.remove('backupFailed');
+  } catch (e) { await store.set({ backupFailed: { at: Date.now(), reason: e.message } }); } finally { backingUp = false; }
+}
+// A download has only begun when Chrome gives its number. Waits up to a minute for the file to be there.
+async function downloaded(id) {
+  for (let tries = 0; tries < 120; tries++) {
+    const [file] = await chrome.downloads.search({ id });
+    if (file?.state === 'complete') return;
+    if (file?.state !== 'in_progress') throw new Error(`Chrome couldn’t save the file (${file?.error ?? 'unknown reason'})`);
+    await new Promise((ok) => setTimeout(ok, 500));
+  }
+  throw new Error('the file wasn’t saved within a minute');
 }
 
 // "Record now" on a game that failed a check, or a link that was pasted. First straight from GeoGuessr's game data, with no page involved.

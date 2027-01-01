@@ -54,14 +54,19 @@ await run(async ({ ctx, dash, games, open, shot }) => {
   });
   await step('automatic backup: once a week, one file a month, never over a backup of other games', async () => {
     const sw = ctx.serviceWorkers()[0];
-    await sw.evaluate(() => { self.saved = []; chrome.permissions.contains = async () => true; chrome.downloads = { download: async (o) => { self.saved.push(o); return 1; } }; });
+    await sw.evaluate(() => { self.saved = []; chrome.permissions.contains = async () => true; self.states = ['in_progress', 'complete']; chrome.downloads = { download: async (o) => { self.saved.push(o); self.asked = 0; return 1; }, search: async () => [{ state: self.states[Math.min(self.asked++, self.states.length - 1)], error: 'FILE_NO_SPACE' }] }; });
     const saved = () => sw.evaluate(() => self.saved), poke = () => dash.evaluate(async (n) => { const { settings = {} } = await chrome.storage.local.get('settings'); await chrome.storage.local.set({ settings: { ...settings, autoBackup: true, minGames: 20 + n } }); }, Math.floor(Math.random() * 100));
-    await poke(); await dash.waitForTimeout(500); let list = await saved(); assert.equal(list.length, 1); assert.match(list[0].filename, /^GeoLoggr\/geologgr-backup-\d{4}-\d{2}-[0-9a-f]{4}\.json$/); assert.equal(list[0].conflictAction, 'overwrite');
+    await poke(); await dash.waitForTimeout(900); let list = await saved(); assert.equal(list.length, 1); assert.match(list[0].filename, /^GeoLoggr\/geologgr-backup-\d{4}-\d{2}-[0-9a-f]{4}\.json$/); assert.equal(list[0].conflictAction, 'overwrite');
     const text = Buffer.from(list[0].url.split(',')[1], 'base64').toString('utf8'); assert.equal(JSON.parse(text).games.length, (await games()).length); assert.ok(JSON.parse(text).games.some((g) => g.r));
-    await poke(); await dash.waitForTimeout(400); assert.equal((await saved()).length, 1, 'not again within the week');
+    await poke(); await dash.waitForTimeout(900); assert.equal((await saved()).length, 1, 'not again within the week');
     const old = (games) => dash.evaluate(async ([at, n]) => { const { lastAuto } = await chrome.storage.local.get('lastAuto'); await chrome.storage.local.set({ lastAuto: { ...lastAuto, at, games: n } }); }, [Date.now() - 8 * 86400000, games]), name = async (k) => (await saved())[k].filename;
-    await old(3); await poke(); await dash.waitForTimeout(400); assert.equal(await name(1), await name(0), 'the same file is brought up to date');
-    await old(500); await poke(); await dash.waitForTimeout(400); assert.equal((await saved()).length, 3, 'still backed up after many games were deleted'); assert.notEqual(await name(2), await name(0), 'without replacing the bigger backup');
+    await old(3); await poke(); await dash.waitForTimeout(900); assert.equal(await name(1), await name(0), 'the same file is brought up to date');
+    await old(500); await poke(); await dash.waitForTimeout(900); assert.equal((await saved()).length, 3, 'still backed up after many games were deleted'); assert.notEqual(await name(2), await name(0), 'without replacing the bigger backup');
+    // a file that never arrives: not counted as a backup, said out loud, and not tried again at once
+    await sw.evaluate(() => { self.states = ['in_progress', 'interrupted']; }); await old(3); const before = await dash.evaluate(() => chrome.storage.local.get('lastBackup'));
+    await open('settings'); await poke(); await dash.getByText('failed: Chrome couldn’t save the file (FILE_NO_SPACE)').waitFor(); await shot('backup-failed'); assert.deepEqual(await dash.evaluate(() => chrome.storage.local.get('lastBackup')), before);
+    await poke(); await dash.waitForTimeout(900); assert.equal((await saved()).length, 4);
+    await sw.evaluate(() => { self.states = ['complete']; }); await dash.evaluate((at) => chrome.storage.local.set({ backupFailed: { at, reason: 'x' } }), Date.now() - 2 * 86400000); await poke(); await dash.getByText('The automatic backup on').waitFor({ state: 'detached' }); assert.equal((await saved()).length, 5);
     await dash.evaluate(() => chrome.storage.local.set({ settings: {} }));
   });
   await step('settings from a backup only turn on automatic backup where Chrome allows it', async () => {

@@ -131,7 +131,7 @@
     if (!alive()) return clearInterval(timer);                     // the extension was updated: its new copy takes over
     if (busy) return;
     busy = true;
-    try { await tick(); } catch (_) { /* tried again next second */ } finally { busy = false; }
+    try { await tick(); } catch (e) { console.debug('GeoLoggr: trying again in a second.', e); } finally { busy = false; }
   }, 1000);
   setTimeout(() => { if (alive()) unfinishedBusiness().catch(() => {}); }, 4000);
 })();
